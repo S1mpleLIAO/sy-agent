@@ -54,7 +54,7 @@ await page.route('**/*',async r=>{
       if(data.kind==='batch_import')return ok(checked(data))
       assert.equal(data.kind,'generate')
       assert.deepEqual(data.batches.map(b=>b.no),accepted)
-      return ok({ticket:'second',summary:accepted.flatMap(no=>lines.map(l=>[no,String(l.n),l.name,'新建','模拟甲','10件']))})
+      return ok({warnings:['同日相似需求，模拟计划甲第1行和乙第2行。请核对后分别生成。'],ticket:'second',summary:accepted.flatMap(no=>lines.map(l=>[no,String(l.n),l.name,'新建','模拟甲','10件']))})
     }
     if(action==='approve'){
       confirm++
@@ -120,6 +120,7 @@ await scope.getByText(/已有计划 YY-703/).first().waitFor()
 assert.equal(confirm,0)
 await btn('确认导入计划').click()
 await btn('确认生成台账').waitFor()
+assert(await card.getByText('同日相似需求，模拟计划甲第1行和乙第2行。请核对后分别生成。',{exact:true}).isVisible(),'预览应显示批内相似需求')
 assert.equal(await card.count(),1)
 assert.equal(await card.locator('.syd-line').count(),0)
 assert.equal(confirm,1)

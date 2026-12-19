@@ -87,7 +87,8 @@ def quantity(v):
 
 
 def number(x):
-    return format(Decimal(str(x or 0)), "f").rstrip("0").rstrip(".") if "." in str(x) else str(x or 0)
+    value = format(Decimal(str(x or 0)), "f")
+    return value.rstrip("0").rstrip(".") if "." in value else value
 
 
 def category(v):

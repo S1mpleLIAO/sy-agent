@@ -56,5 +56,6 @@ def balance(l, progress):
         remaining=a.number(left),
         waived=a.number(waived),
         unit=l.unit_label or "",
-        allocRev=hashlib.sha256(json.dumps(sorted(versions)).encode()).hexdigest()[:20],
+        # 未分配行的 versions 都为空，核对凭证仍须区分原计划明细。
+        allocRev=hashlib.sha256(json.dumps([l.name, sorted(versions)]).encode()).hexdigest()[:20],
     )

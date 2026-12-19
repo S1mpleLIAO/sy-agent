@@ -3,6 +3,7 @@ export type Props = {
   id?: string;
   attachments: readonly AttachmentChip[];
   refCode: string;
+  scopeFailed: boolean;
   busy: boolean;
   latest: boolean;
   recentCount?: number;
@@ -80,12 +81,20 @@ export type Draft = {
   files: Record<string, File>;
 };
 export type Pick = { line: string; rows: Part[]; link: string };
-export type Offer = { kind?: string; no?: string; numbers?: Array<string | number>; picks?: Pick[] };
+export type Offer = {
+  kind?: string;
+  no?: string;
+  rev?: string;
+  numbers?: Array<string | number>;
+  picks?: Pick[];
+  adjustOnly?: boolean;
+};
 export type Preview = {
   rows?: Array<{ reason?: string; changes?: string[]; no: string }>;
   lineCount?: number;
   ticket?: string;
   summary?: string[][];
+  warnings?: string[];
   exists?: string;
   changes?: string[];
   count?: number;

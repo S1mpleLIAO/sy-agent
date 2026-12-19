@@ -36,6 +36,7 @@ export function LedgerReview({ groups, setGroups, api, submit, refresh }: Props)
     return api<Preview>('preview', { kind: 'generate', batches });
   });
   const summary = v?.summary || [];
+  const single = summary.length === 1 ? summary[0] : undefined;
   const linked = summary.filter((row) => row[3]?.startsWith('关联')).length;
   const created = summary.filter((row) => row[3]?.startsWith('新建')).length;
   const change = (g: Group, patch: Partial<Group>) =>
@@ -192,6 +193,14 @@ export function LedgerReview({ groups, setGroups, api, submit, refresh }: Props)
       )}
       {v?.ticket && (
         <>
+          {v.warnings?.map((message) => (
+            <div key={message} className="syd-warn" role="alert">{message}</div>
+          ))}
+          {single && (
+            <p aria-label="本次入账明细">
+              {single[0]} 第 {single[1]} 行 · {single[2]} · {single[5]} · {single[4]} · {single[3]}
+            </p>
+          )}
           <details>
             <summary>查看生成清单（{summary.length}）</summary>
             <Table

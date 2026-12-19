@@ -208,18 +208,23 @@ function planViews() {
     '</div>'
   );
 }
+const lineProgress = (line) => line.progress || '未生成';
 function planMatches() {
   const s = ui.q.trim().toLowerCase(),
+    type = ui.filters.type,
+    byDue = dateKey() === 'due',
+    progressMatches = (state) => (type === '未全部生成' ? state !== '已生成' : state === type),
     result = [];
   for (const p of ui.state.plans) {
+    if (!byDue && !inDates(p)) continue;
+    if (type && !ui.byLine && !progressMatches(pstate(p))) continue;
     const groupHit = match(p, s);
-    if (dateKey() !== 'due' && !inDates(p)) continue;
-    if (
-      ui.filters.type &&
-      !(ui.filters.type === '未全部生成' ? pstate(p) !== '已生成' : pstate(p) === ui.filters.type)
-    )
-      continue;
-    const matches = p.lines.filter((l) => (groupHit || match(l, s)) && (dateKey() !== 'due' || inDates(l)));
+    const matches = p.lines.filter(
+      (l) =>
+        (!type || !ui.byLine || progressMatches(lineProgress(l))) &&
+        (!byDue || inDates(l)) &&
+        (groupHit || match(l, s)),
+    );
     if (matches.length) result.push({ p, matches });
   }
   return result;
@@ -234,7 +239,7 @@ function asLines(groups) {
       createdAt: p.createdAt,
       importDay: p.importDay,
       createdDay: p.createdDay,
-      progress: l.progress || '未生成',
+      progress: lineProgress(l),
     })),
   );
 }

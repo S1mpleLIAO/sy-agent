@@ -15,6 +15,7 @@ import {
 import { plan, linked, count, go } from '../workspace/navigation.js';
 import { cell, drawList } from '../tables/list.js';
 import { to64, send } from '../api/workbench.js';
+import { parsePlanDate } from '../plans/workbook.js';
 import { uploadPlan } from '../plans/import.js';
 import { pickPlans } from '../suppliers/selection.js';
 function conflict(p, l) {
@@ -107,7 +108,7 @@ function resolvePlan(no, i) {
       esc(v.join(' / ')) +
       '</div><div class="grid">' +
       field('n', v[0], 'number', 'min="1" step="1"', '原序号', true) +
-      lineFields({ name: v[1], spec: v[2], qty: v[3], due: date(v[4]) || '', code: v[5], note: v[6] }) +
+      lineFields({ name: v[1], spec: v[2], qty: v[3], due: parsePlanDate(v[4]), code: v[5], note: v[6] }) +
       '</div>',
     '确认加入计划',
     async (d) => {

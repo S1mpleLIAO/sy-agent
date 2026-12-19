@@ -437,7 +437,7 @@ def summarize(rows, f, q):
     g = f["group"]
     for r in rows:
         if g:
-            k = (r["date"] or "")[:7] if g == "month" else r.get(g)
+            k = str(r.get(f.get("date") or "date") or "")[:7] if g == "month" else r.get(g)
             groups.setdefault(k or "未记录", []).append(r)
         if (
             f["mode"] == "price"
@@ -448,7 +448,10 @@ def summarize(rows, f, q):
         ):
             key = " / ".join(str(r.get(k) or "—") for k in ["name", "spec", "code", "drawing", "unit"])
             prices.setdefault(key, []).append(r)
-    result = sorted([dict(label=k, **totals(rs)) for k, rs in groups.items()], key=lambda x: -x["count"])
+    result = sorted(
+        (dict(label=k, **totals(rs)) for k, rs in groups.items()),
+        key=lambda x: (-x["count"], x["label"]),
+    )
     stats = []
     offer = re.search(r"报价\s*(\d+(?:\.\d+)?)", q)
     for k, v in prices.items():
@@ -466,10 +469,13 @@ def summarize(rows, f, q):
                 delta=str(((D(offer[1]) / last - 1) * 100).quantize(D(".01"))) + "%" if offer else "",
             )
         )
+    # ledger_rows 按计划日、台账号倒序，价格最近日期相同时按分组名称稳定排序。
+    stats.sort(key=lambda x: x["label"])
+    stats.sort(key=lambda x: x["day"] or "", reverse=True)
     return dict(
-        groups=result[:160],
+        groups=result,
         groupCount=len(result),
-        prices=stats[:60],
+        prices=stats,
         priceCount=len(stats),
         totals=totals(rows),
     )
@@ -585,6 +591,10 @@ def ask(data):
     if not pl and not f["include_cancel"] and "phase" not in f["status"]:
         note.append("含归档，排除取消")
     report = {} if approximate else summarize(chosen, f, q)
+    if report:
+        # 旧版会话历史只保存固定长度的摘要。当前助手在 native.query 按完整分组分页。
+        report["groups"] = report["groups"][:160]
+        report["prices"] = report["prices"][:60]
     result = dict(
         key=key,
         scope=f["scope"],

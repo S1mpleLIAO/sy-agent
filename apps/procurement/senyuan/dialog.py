@@ -28,15 +28,20 @@ def cache_name(scope, name):
     )
 
 
-def proposal(kind, no="", numbers=None, assignments=None):
-    # An untrusted model can suggest selections only. It cannot vouch for exceptions or commit.
-    ref = secrets.token_hex(8)
+def proposal_picks(assignments):
+    from decimal import Decimal
+
+    a.require(isinstance(assignments, list) and 1 <= len(assignments) <= 200, "请按明细提供供应商分配")
     picks = []
-    a.require(isinstance(assignments or [], list) and len(assignments or []) <= 200, "请按明细提供供应商分配")
-    for v in assignments or []:
+    for v in assignments:
         a.require(isinstance(v, dict) and str(v.get("line", "")).isdigit(), "请提供原序号")
-        rows = v.get("rows") or []
+        rows = v.get("rows", [])
+        link = v.get("link", "")
         a.require(isinstance(rows, list) and len(rows) <= 30, "每行最多拆分给 30 家供应商")
+        a.require(
+            isinstance(link, str) and len(link) <= 120 and bool(link.strip()) != bool(rows),
+            "每行请选择供应商分配或关联已有台账",
+        )
         out = []
         for row in rows:
             a.require(
@@ -45,13 +50,26 @@ def proposal(kind, no="", numbers=None, assignments=None):
                 and 0 < len(row["vendor"].strip()) <= 140,
                 "请提供供应商全名",
             )
-            qty = str(row.get("qty") or "")
-            a.require(not qty or re.fullmatch(r"\d{1,12}(?:\.\d{1,6})?", qty), "请核对分配数量")
+            qty = ""
+            if "qty" in row:
+                value = row["qty"]
+                qty = format(Decimal(str(value)), "f") if isinstance(value, float) else str(value)
+                a.require(
+                    re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,6})?", qty) and Decimal(qty) > 0,
+                    "请提供大于零的分配数量",
+                )
             out.append(dict(vendor=row["vendor"].strip(), qty=qty))
-        picks.append(dict(line=str(v["line"]), rows=out, link=str(v.get("link") or "")[:120]))
+        picks.append(dict(line=str(v["line"]), rows=out, link=link.strip()))
+    a.require(len({p["line"] for p in picks}) == len(picks), "同一行的分配请合并提供")
+    return picks
+
+
+def proposal(kind, no="", numbers=None, picks=None, *, adjust_only=False, rev=""):
+    # An untrusted model can suggest selections only. It cannot vouch for exceptions or commit.
+    ref = secrets.token_hex(8)
     frappe.cache.set_value(
         cache_name("offer", ref),
-        dict(kind=kind, no=no, numbers=numbers or [], picks=picks),
+        dict(kind=kind, no=no, numbers=numbers or [], picks=picks or [], adjustOnly=adjust_only, rev=rev),
         expires_in_sec=1800,
     )
     return dict(card="SYD-" + ref, submitted=False)

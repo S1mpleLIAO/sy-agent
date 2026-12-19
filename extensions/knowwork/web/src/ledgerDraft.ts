@@ -1,4 +1,4 @@
-import type { Candidate, Draft, Field, Line, Match, Pick, Plan } from './procurementTypes';
+import type { Candidate, Draft, Field, Line, Match, Offer, Pick, Plan } from './procurementTypes';
 import { bytes } from './procurementBridge';
 function fresh(l: Line, fields: Field[]): Draft {
   return {
@@ -30,29 +30,41 @@ export function rows(g: Group) {
   const picked = new Set(g.selected);
   return g.choices.matches.filter((c) => picked.has(String(c.n)));
 }
+// Older cached assignment-only offers have picks but an empty numbers list.
+export function offerScope({ no, numbers, picks, adjustOnly, rev }: Offer) {
+  if (!Array.isArray(numbers) || !Array.isArray(picks)) throw Error('核对单不完整，请重新指定范围');
+  const assigned = picks.map((p) => p.line);
+  const requested = numbers.length ? numbers.map(String) : assigned;
+  const edit = adjustOnly ?? (!numbers.length && !!assigned.length);
+  if (
+    (requested.length && !no) ||
+    requested.some((k) => !/^[1-9][0-9]*$/.test(k)) ||
+    new Set(requested).size !== requested.length ||
+    new Set(assigned).size !== assigned.length ||
+    assigned.some((k) => !requested.includes(k)) ||
+    (edit && (!assigned.length || assigned.length !== requested.length))
+  )
+    throw Error('指定行与分配范围不符，请重新核对');
+  return { no, rev, picks, adjustOnly: edit, numbers: requested.length ? requested : undefined };
+}
+
 export function applyPicks(g: Group, picks: Pick[], tell: (text: string) => void): Group {
   const target = g.drafts,
     m = g.choices,
     byNum = new Map(g.plan.lines.map((l) => [String(l.n), l])),
     picked = new Set(g.selected);
   const result = { ...target };
-  const ignored: string[] = [];
   for (const p of picks) {
     const d = result[p.line],
       l = byNum.get(p.line);
-    if (!d || !l || !picked.has(p.line)) {
-      ignored.push(p.line);
-      continue;
-    }
+    if (!d || !l || !picked.has(p.line)) throw Error('指定行不在当前选择中，请核对生成范围');
     const link =
       p.link &&
       m.matches.find((c) => String(c.n) === p.line)?.possible.some((x) => x.id === p.link && !x.blocked)
         ? p.link
         : '';
-    if (!link && (!p.rows.length || p.link)) {
-      ignored.push(p.line);
-      continue;
-    }
+    if (p.link ? !link || p.rows.length : !p.rows.length || p.rows.some((r) => !r.vendor.trim()))
+      throw Error('请重新核对指定行的供应商或关联台账');
     result[p.line] = {
       ...d,
       bulk: false,
@@ -67,14 +79,11 @@ export function applyPicks(g: Group, picks: Pick[], tell: (text: string) => void
         : p.rows.map((r) => ({ ...r, qty: r.qty || (p.rows.length === 1 ? l.remaining : '') })),
     };
   }
-  tell(
-    '助手已将建议填入草稿，请核对后再确认。' +
-      (ignored.length ? '未套用第 ' + ignored.join('、') + ' 行，请手动选择。' : ''),
-  );
+  tell('助手已将建议填入草稿，请核对后再确认。');
   return { ...g, drafts: result, changed: [...g.changed, ...picks.map((p) => p.line)] };
 }
 
-export function group(plan: Plan, choices: Match, selected: string[]): Group {
+export function group(plan: Plan, choices: Match, selected: string[], previous?: Group): Group {
   const drafts: Record<string, Draft> = {};
   const byNum = new Map(plan.lines.map((l) => [String(l.n), l]));
   for (const c of choices.matches) {
@@ -88,7 +97,15 @@ export function group(plan: Plan, choices: Match, selected: string[]): Group {
     drafts[k] = draft;
   }
   if (choices.matches.length !== selected.length) throw Error('供应商推荐不完整，请重试');
-  return { plan, choices, selected, drafts, changed: [], checked: false };
+  // Keep existing manual edits on the overlap, never approvals or edits to a different version.
+  const changed = previous?.changed.filter((k) => selected.includes(k)) || [];
+  for (const k of changed) {
+    const old = previous!.plan;
+    if (old.rev !== plan.rev || old.lines.find((l) => String(l.n) === k)?.allocRev !== byNum.get(k)!.allocRev)
+      throw Error('计划或已分配数量发生变化，请结束本次核对后重新选择');
+    drafts[k] = { ...previous!.drafts[k]!, review: false, checked: false, over: false, close: false };
+  }
+  return { plan, choices, selected, drafts, changed, checked: false };
 }
 
 export function pending(g: Group, c: Candidate) {

@@ -5,7 +5,7 @@ import frappe.sessions
 
 from . import common as a
 from .access import principal
-from .ledger import generate
+from .ledger import generate_batch
 from .plan_import import batch_import, preview_import, run_import
 from .tickets import take, token
 
@@ -18,13 +18,8 @@ def prepare(data):
     if d.get("kind") == "batch_import":
         return batch_import(d.get("files"))
     batches = d["batches"]
-    a.require(
-        0 < len(batches) <= 50 and len(set(b["no"] for b in batches)) == len(batches), "不可重复选择计划"
-    )
-    summary = []
-    for b in sorted(batches, key=lambda b: b["no"]):
-        summary += generate(b)[0]
-    return dict(ticket=token("confirm", dict(kind="generate", data=batches)), summary=summary)
+    summary, _, warnings = generate_batch(batches)
+    return dict(ticket=token("confirm", dict(kind="generate", data=batches)), summary=summary, warnings=warnings)
 
 
 def confirm(ticket, thread=None):
@@ -46,9 +41,7 @@ def confirm(ticket, thread=None):
         action = "导入采购计划 " + result["plan"]
         note = result["plan"] + " 已导入。"
     else:
-        ids = []
-        for b in sorted(payload["data"], key=lambda b: b["no"]):
-            ids += generate(b, True)[1]
+        _, ids, _ = generate_batch(payload["data"], write=True)
         result = dict(ids=ids)
         action = "根据计划生成台账"
         note = "已处理 " + str(len(ids)) + " 条台账。"

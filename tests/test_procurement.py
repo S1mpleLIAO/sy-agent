@@ -125,7 +125,8 @@ class LedgerFlow(unittest.TestCase):
         self.row=sample()
         plan=Record(name='DEMO',items=[self.row],plan_date='2026-01-01',origin_label='样例',
                     check_note='')
-        ex=Record(apply=Mock(return_value=([],{})),bind=Mock())
+        ex=Record(schema=lambda: [],prepare=Mock(return_value=[]),
+                  apply_prepared=Mock(return_value=([],{})),bind=Mock())
         stack.enter_context(patch.dict(sys.modules,{'senyuan':Record(extra_fields=ex),'senyuan.sourcing':sourcing}))
         def replace(target,name,**kwargs):
             return stack.enter_context(patch.object(target,name,create=True,**kwargs))
@@ -134,7 +135,7 @@ class LedgerFlow(unittest.TestCase):
         replace(ledger,'ensure_read')
         replace(ledger,'allocations',return_value={})
         replace(ledger.a,'locked',return_value=plan)
-        replace(ledger.a,'fields',return_value={})
+        replace(ledger.a,'fields',return_value=dict(n=1,name='测试件',qty='5件'))
         replace(ledger,'start_ledger',side_effect=[Record(name='DEMO-A'),Record(name='DEMO-B')])
         replace(ledger,'supplier',side_effect=lambda s:s)
         self.saved=replace(ledger,'save')

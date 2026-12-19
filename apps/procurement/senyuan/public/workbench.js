@@ -892,7 +892,7 @@
         const r = await tool("agent.prepare", { kind: "generate", batches: batches2 });
         if (!form.isConnected || !$("dlg").open) return;
         const preview2 = document.createElement("div");
-        preview2.innerHTML = '<div class="notice">暂缓 ' + (all.length - batches2.reduce((n, v) => n + v.numbers.length, 0)) + " 条。请核对以下供应商、数量和操作，提交后正式入账。</div>" + escRows(["计划", "序号", "物料", "操作", "供应商 / 原因", "数量"], r.summary);
+        preview2.innerHTML = '<div class="notice">暂缓 ' + (all.length - batches2.reduce((n, v) => n + v.numbers.length, 0)) + " 条。请核对以下供应商、数量和操作，提交后正式入账。</div>" + (r.warnings || []).map((msg) => '<div class="notice" role="alert">' + esc(msg) + "</div>").join("") + escRows(["计划", "序号", "物料", "操作", "供应商 / 原因", "数量"], r.summary);
         const stack = form.querySelector(".body .stack"), submit = form.querySelector("[type=submit]"), back = document.createElement("button");
         back.type = "button";
         back.textContent = "返回修改";
@@ -1182,7 +1182,7 @@
     const p = plan(no), x = p.pending[i], v = x.values;
     modal(
       "补正原表第 " + x.row + " 行",
-      '<div class="notice">原始值　' + esc(v.join(" / ")) + '</div><div class="grid">' + field("n", v[0], "number", 'min="1" step="1"', "原序号", true) + lineFields({ name: v[1], spec: v[2], qty: v[3], due: date(v[4]) || "", code: v[5], note: v[6] }) + "</div>",
+      '<div class="notice">原始值　' + esc(v.join(" / ")) + '</div><div class="grid">' + field("n", v[0], "number", 'min="1" step="1"', "原序号", true) + lineFields({ name: v[1], spec: v[2], qty: v[3], due: parsePlanDate(v[4]), code: v[5], note: v[6] }) + "</div>",
       "确认加入计划",
       async (d) => {
         if (!validateLine(d)) throw Error("请核实品名和数量");
@@ -1284,7 +1284,17 @@
     let b = raw;
     return new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], name);
   }
-  function sheetRows(doc, strings, title, date2) {
+  function parsePlanDate(value) {
+    const t = String(value ?? "").trim();
+    if (/^\d{5}(?:\.\d+)?$/.test(t))
+      return new Date((Math.floor(Number(t)) - 25569) * 864e5).toISOString().slice(0, 10);
+    const m = t.match(/(?:^|\D)(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})(?!\d)/);
+    if (!m) return "";
+    const iso = m[1] + "-" + pad(m[2]) + "-" + pad(m[3]);
+    const day2 = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return day2.toISOString().slice(0, 10) === iso ? iso : "";
+  }
+  function sheetRows(doc, strings, title) {
     let rows = [], last = 1;
     const pos = (v) => [...v.replace(/[^A-Z]/g, "")].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0);
     for (let row of doc.getElementsByTagNameNS("*", "row")) {
@@ -1295,7 +1305,7 @@
         if (val === "" || val == null) continue;
         if (x > 200 || rows.length >= 5e3) throw Error("工作表太大，请下载原件查看。");
         if (x === 5 && /^\d{5}$/.test(val) && +val > 3e4 && +val < 6e4 && ["计划", "洗扫车对照", "冬季除雪长周期件"].includes(title))
-          val = date2(val);
+          val = parsePlanDate(val);
         cells[x] = val;
         last = Math.max(last, x);
       }
@@ -1401,18 +1411,13 @@
       }
       table.push(r);
     }
-    function date2(t = "") {
-      if (/^\d{5}$/.test(t)) return new Date((+t - 25569) * 864e5).toISOString().slice(0, 10);
-      let m = t.match(/(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})/);
-      return m ? m[1] + "-" + pad(m[2]) + "-" + pad(m[3]) : "";
-    }
-    if (sheetIndex >= 0) return sheetRows(doc, strings, sh.getAttribute("name"), date2);
+    if (sheetIndex >= 0) return sheetRows(doc, strings, sh.getAttribute("name"));
     let title = table[0]?.A || "", lines = table.filter((r) => /^\d+$/.test(r.A)).map((r) => ({
       n: +r.A,
       name: r.B || "",
       spec: r.C || "",
       qty: r.D || "",
-      due: date2(r.E),
+      due: parsePlanDate(r.E),
       code: r.F || "",
       note: r.G || "",
       raw: r.E,
@@ -1420,16 +1425,16 @@
     }));
     if (!lines.length || lines.length > 2e3 || lines.some((l) => !validateLine(l) || l.raw && !l.due) || new Set(lines.map((l) => l.n)).size !== lines.length)
       throw Error("请核对序号、品名、数量及供货日期，使用现有液压计划列序。");
-    let headerNo = title.match(/[A-Za-z]+-\d+/)?.[0] || "", fileNo = file.name.match(/液压(\d+)\.xlsx$/i)?.[1], fileDate = date2(file.name), warning2 = "";
-    if (fileNo && ("YY-" + fileNo !== headerNo || fileDate && fileDate !== date2(title)))
-      warning2 = "文件名为 " + file.name + "，表头为 " + headerNo + "（" + date2(title) + "）。暂按表头展示，生成前请核对。";
+    let headerNo = title.match(/[A-Za-z]+-\d+/)?.[0] || "", fileNo = file.name.match(/液压(\d+)\.xlsx$/i)?.[1], fileDate = parsePlanDate(file.name), warning2 = "";
+    if (fileNo && ("YY-" + fileNo !== headerNo || fileDate && fileDate !== parsePlanDate(title)))
+      warning2 = "文件名为 " + file.name + "，表头为 " + headerNo + "（" + parsePlanDate(title) + "）。暂按表头展示，生成前请核对。";
     return {
       sheetNames,
       headerNo,
       fileNo: fileNo ? "YY-" + fileNo : "",
       warning: warning2,
       no: title.match(/[A-Za-z]+-\d+/)?.[0] || "",
-      date: date2(title),
+      date: parsePlanDate(title),
       src: file.name.includes("液压") ? "液压" : "",
       lines,
       file: file.name
@@ -1643,14 +1648,16 @@
   function planViews() {
     return '<div class="tabs sy-views">' + btn("按计划", "planView(false)", "", ui.byLine ? "" : "on") + btn("按明细", "planView(true)", "", ui.byLine ? "on" : "") + "</div>";
   }
+  var lineProgress = (line) => line.progress || "未生成";
   function planMatches() {
-    const s = ui.q.trim().toLowerCase(), result = [];
+    const s = ui.q.trim().toLowerCase(), type = ui.filters.type, byDue = dateKey() === "due", progressMatches = (state) => type === "未全部生成" ? state !== "已生成" : state === type, result = [];
     for (const p of ui.state.plans) {
+      if (!byDue && !inDates(p)) continue;
+      if (type && !ui.byLine && !progressMatches(pstate(p))) continue;
       const groupHit = match(p, s);
-      if (dateKey() !== "due" && !inDates(p)) continue;
-      if (ui.filters.type && !(ui.filters.type === "未全部生成" ? pstate(p) !== "已生成" : pstate(p) === ui.filters.type))
-        continue;
-      const matches = p.lines.filter((l) => (groupHit || match(l, s)) && (dateKey() !== "due" || inDates(l)));
+      const matches = p.lines.filter(
+        (l) => (!type || !ui.byLine || progressMatches(lineProgress(l))) && (!byDue || inDates(l)) && (groupHit || match(l, s))
+      );
       if (matches.length) result.push({ p, matches });
     }
     return result;
@@ -1665,7 +1672,7 @@
         createdAt: p.createdAt,
         importDay: p.importDay,
         createdDay: p.createdDay,
-        progress: l.progress || "未生成"
+        progress: lineProgress(l)
       }))
     );
   }

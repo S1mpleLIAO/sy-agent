@@ -8,7 +8,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 test -f "$WEB_DIST/sy.html"
 test -f "$PLAYWRIGHT_PACKAGE/package.json"
 app="$repo/apps/procurement/senyuan"
-for suite in manual chat manual-missing chat-missing manual-batch chat-batch; do
+for suite in manual chat manual-missing chat-missing manual-batch chat-batch manual-progress chat-scope; do
     echo "验证 $suite"
     docker run --pull=never --rm --network none --entrypoint node -e TEST_FRAPPE_ORIGIN \
       -v "$PLAYWRIGHT_PACKAGE:/pw:ro" \

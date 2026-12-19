@@ -43,7 +43,7 @@ await page.route('**/*',async r=>{
     assert.equal(b.vendors['1'],'测试供应商甲')
     assert.equal(b.vendors['4'],'模拟甲')
     assert.equal(b.vendors['7'],'测试供应商甲')
-    result={ticket:'test',summary:[]}
+    result={warnings:['同日相似需求，模拟计划甲第1行和乙第2行。请核对后分别生成。'],ticket:'test',summary:[]}
  }
  return json({result:{structuredContent:{result}}})
  }
@@ -74,6 +74,7 @@ for (const i of [2,3,6,8])await card(i).locator('.sa-use').uncheck()
 await card(1).locator('.sa-q').fill('10')
 await page.getByText('预览入账清单',{exact:true}).click()
 await page.getByText('确认生成与关联',{exact:true}).waitFor()
+assert(await page.getByText('同日相似需求，模拟计划甲第1行和乙第2行。请核对后分别生成。',{exact:true}).isVisible(),'预览应显示批内相似需求')
 assert(calls.some(s=>s.endsWith('recommend_suppliers'))&&calls.some(s=>s.endsWith('prepare')))
 assert.equal(errors.length,0)
 console.log('PASS Manual selection and preview: one click, exact prefill, skipped duplicate/conflict/multiple/unchecked/split, preserves quantity and manual vendor')

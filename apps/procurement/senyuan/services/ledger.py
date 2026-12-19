@@ -4,6 +4,7 @@ import base64
 import re
 from decimal import Decimal
 from decimal import Decimal as D
+from functools import partial
 
 import frappe
 import frappe.sessions
@@ -57,18 +58,81 @@ def start_ledger(l, day, src):
 
 
 def generate(d, write=False, legacy=False):
-    from senyuan.sourcing import verify
+    preview, ids, _ = generate_batch([d], write=write, legacy=legacy)
+    return preview, ids
+
+
+def generate_batch(batches, write=False, legacy=False):
+    """同一次请求按固定顺序加锁。所有行复核完毕后，才在当前事务中写入。"""
+    from senyuan import extra_fields as ex
 
     check()
-    ensure_read(a.PLAN, d["no"])
-    p = a.locked(a.PLAN, d["no"], d["rev"])
-    nums = set(d["numbers"])
-    lines = [l for l in p.items if l.line_number in nums]
-    a.require(lines and len(lines) == len(nums) == len(d["numbers"]), "请重新核对所选明细")
-    progress = allocations(True, [l.name for l in lines])
-    vendors, existing = verify(d, p, lines, a.require)
-    preview = []
+    ordered = sorted(batches, key=lambda b: b["no"])
+    a.require(0 < len(ordered) <= 50 and len({b["no"] for b in ordered}) == len(ordered), "不可重复选择计划")
+    plans, targets = [], set()
+    for d in ordered:
+        ensure_read(a.PLAN, d["no"])
+        p = a.locked(a.PLAN, d["no"], d["rev"])
+        a.require(p.name == d["no"], "计划编号不一致，请刷新后重选")
+        nums = set(d["numbers"])
+        lines = [l for l in p.items if l.line_number in nums]
+        a.require(lines and len(lines) == len(nums) == len(d["numbers"]), "请重新核对所选明细")
+        plans.append((d, p, lines))
+        links = d.get("links", {})
+        a.require(isinstance(links, dict), "关联参数错误")
+        for pick in links.values():
+            key = pick.get("id") if isinstance(pick, dict) else None
+            a.require(isinstance(key, str) and key, "请核对关联台账")
+            a.require(key not in targets, "同一条台账不能同时关联多条计划明细。")
+            targets.add(key)
+
+    progress = allocations(True, [l.name for _, _, lines in plans for l in lines])
+    locked_targets = {}
+    for key in sorted(targets):
+        ensure_read(a.LED, key)
+        locked_targets[key] = frappe.get_doc(a.LED, key, for_update=True)
+
+    preview, jobs = [], []
+    meta = ex.schema()
+    for d, p, lines in plans:
+        _prepare_lines(d, p, lines, progress, locked_targets, meta, preview, jobs, legacy)
+    warnings = _batch_warnings(plans) if len(plans) > 1 else []
     ids = []
+    if write:
+        for persist in jobs:
+            ids.extend(persist())
+    return preview, ids, warnings
+
+
+def _batch_warnings(plans):
+    from senyuan.sourcing import match
+
+    buckets = {}
+    for _, plan, lines in plans:
+        for line in lines:
+            key = (str(plan.plan_date), norm(line.item_title), D(str(line.request_qty)))
+            buckets.setdefault(key, []).append((plan.name, line))
+    warnings = []
+    for entries in buckets.values():
+        if len({no for no, _ in entries}) < 2:
+            continue
+        similar = []
+        for no, line in entries:
+            if any(
+                no != other_no and match(line, other, True) not in ("", "same_spec", "same_code")
+                for other_no, other in entries
+            ):
+                similar.append(f"{no} 第{line.line_number}行")
+        if similar:
+            warnings.append("、".join(similar) + " 存在同日相似需求。请确认是不同需求，再分别入账。")
+    return warnings
+
+
+def _prepare_lines(d, p, lines, progress, locked_targets, meta, preview, jobs, legacy):
+    from senyuan import extra_fields as ex
+    from senyuan.sourcing import verify
+
+    vendors, existing = verify(d, p, lines, a.require, locked_targets=locked_targets)
     for l in lines:
         k = str(l.line_number)
         b = balance(l, progress)
@@ -77,7 +141,7 @@ def generate(d, write=False, legacy=False):
         cfg = d.get("parts", {}).get(k, {})
         a.require(
             (legacy and l.name not in progress) or cfg.get("rev") == b["allocRev"],
-            "分配数量已变动，请重新核对",
+            "计划明细或分配数量已变动，请重新核对",
         )
         if (
             p.check_note
@@ -97,23 +161,11 @@ def generate(d, write=False, legacy=False):
                 "原台账数量、状态不符或已分配",
             )
             preview.append(
-                [p.name, k, l.item_title, "关联 " + prior.name, prior.supplier or "", a.number(left)]
+                [p.name, k, l.item_title, "关联 " + prior.name,
+                 prior.supplier or "", a.number(left) + (l.unit_label or "")]
             )
-            if write:
-                prior.plan = p.name
-                prior.source_line = l.name
-                if not prior.purchased_qty:
-                    prior.purchased_qty = float(left)
-                    prior.purchase_unit = l.unit_label
-                save(
-                    prior,
-                    "关联采购计划",
-                    [("采购计划编号", None, p.name), ("计划明细行", None, k)],
-                    reason="人工确认同一采购需求",
-                )
-                ids.append(prior.name)
+            jobs.append(partial(_link, p, l, prior, left))
             continue
-        from senyuan import extra_fields as ex
 
         parts = cfg.get("rows") or [dict(vendor=vendors[k], qty=str(left))]
         a.require(1 <= len(parts) <= 30 and parts[0]["vendor"].strip() == vendors[k], "请核对供应商和拆分")
@@ -146,33 +198,57 @@ def generate(d, write=False, legacy=False):
                     a.number(abs(left - total)),
                 ]
             )
-        if not write:
-            continue
-        for i, part in enumerate(parts):
-            doc = start_ledger(a.fields(l), p.plan_date, p.origin_label)
-            doc.plan = p.name
-            doc.record_source = "计划生成"
-            doc.sy_parent_line = l.name
-            doc.source_line = l.name if not i and l.name not in progress else None
-            doc.purchased_qty = float(part["qty"])
-            doc.sy_waived = float(waived) if not i else 0
-            doc.sy_reason = reason
-            doc.supplier = supplier(part["vendor"].strip())
-            extra, pending = ex.apply(doc, cfg.get("extension", {}), cfg.get("extensionFiles", {}))
-            save(
-                doc,
-                "计划生成",
-                extra
-                + [
-                    ("采购计划", None, p.name + " 第" + k + "行"),
-                    ("采购数量", None, str(part["qty"])),
-                    ("供应商", None, doc.supplier),
-                ],
-                reason=("人工复核，" + reason)[:130],
-            )
-            ex.bind(doc, pending)
-            ids.append(doc.name)
-    return preview, ids
+        validated_line(a.fields(l))
+        extensions = ex.prepare(cfg.get("extension", {}), cfg.get("extensionFiles", {}), meta)
+        jobs.append(partial(_create, p, l, extensions, parts, waived, reason, l.name not in progress))
+
+
+def _link(p, l, prior, left):
+    k = str(l.line_number)
+    prior.plan = p.name
+    prior.source_line = l.name
+    if not prior.purchased_qty:
+        prior.purchased_qty = float(left)
+        prior.purchase_unit = l.unit_label
+    save(
+        prior,
+        "关联采购计划",
+        [("采购计划编号", None, p.name), ("计划明细行", None, k)],
+        reason="人工确认同一采购需求",
+    )
+    return [prior.name]
+
+
+def _create(p, l, extensions, parts, waived, reason, first_allocation):
+    from senyuan import extra_fields as ex
+
+    k = str(l.line_number)
+    ids = []
+    for i, part in enumerate(parts):
+        doc = start_ledger(a.fields(l), p.plan_date, p.origin_label)
+        doc.plan = p.name
+        doc.record_source = "计划生成"
+        doc.sy_parent_line = l.name
+        doc.source_line = l.name if not i and first_allocation else None
+        doc.purchased_qty = float(part["qty"])
+        doc.sy_waived = float(waived) if not i else 0
+        doc.sy_reason = reason
+        doc.supplier = supplier(part["vendor"].strip())
+        extra, pending = ex.apply_prepared(doc, extensions)
+        save(
+            doc,
+            "计划生成",
+            extra
+            + [
+                ("采购计划", None, p.name + " 第" + k + "行"),
+                ("采购数量", None, str(part["qty"])),
+                ("供应商", None, doc.supplier),
+            ],
+            reason=("人工复核，" + reason)[:130],
+        )
+        ex.bind(doc, pending)
+        ids.append(doc.name)
+    return ids
 
 
 def generate_from_plan(data):

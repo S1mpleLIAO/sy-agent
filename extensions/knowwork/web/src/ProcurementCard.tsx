@@ -9,7 +9,7 @@ import { call } from './procurementBridge';
 import { ReceiptRow } from './OrderLine';
 import { ImportReview } from './ImportReview';
 import { LedgerReview } from './LedgerReview';
-import { group, applyPicks, type Group } from './ledgerDraft';
+import { group, applyPicks, offerScope, type Group } from './ledgerDraft';
 
 type Step = 'idle' | 'files' | 'import' | 'planList' | 'review' | 'done';
 export function ProcurementCard(p: Props) {
@@ -17,7 +17,7 @@ export function ProcurementCard(p: Props) {
   if (mode.inspect || !mode.attachments || !p.id || window.parent === window) return null;
   return <Flow key={p.id} {...p} id={p.id} />;
 }
-function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Props & { id: string }) {
+function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount, turn }: Props & { id: string }) {
   const [step, stepTo] = useState<Step>('idle');
   const [error, err] = useState(''),
     [work, working] = useState(''),
@@ -26,13 +26,16 @@ function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Pro
 
   const [receipts, log] = useState<Receipt[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const [reviewBlocked, blockReview] = useState(false);
+  const [resolvedSignal, resolveSignal] = useState('');
   const [selectedFiles, pickFiles] = useState<AttachmentChip[]>([]);
   const [loaded, ready] = useState(false);
   const [filter, filterBy] = useState('');
   const [fileSeq, renew] = useState(1);
   const box = useRef<HTMLElement>(null),
     lock = useRef(false),
-    seen = useRef('');
+    seen = useRef(''),
+    latestSignal = useRef('');
   const api: Api = (action, data) => call(id, action, data);
   const files = attachments.filter((x) => /\.xlsx$/i.test(x.name));
   const refresh = () =>
@@ -47,6 +50,7 @@ function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Pro
 
   function move(s: Step) {
     err('');
+    blockReview(false);
     stepTo(s);
     requestAnimationFrame(() => box.current?.scrollIntoView({ block: 'nearest' }));
   }
@@ -90,29 +94,34 @@ function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Pro
     move('planList');
   }
 
-  async function loadPlans(names: string[], offer?: Offer) {
+  async function loadPlans(names: string[], offer?: ReturnType<typeof offerScope>, reload = false) {
     if (!names.length || names.length > 10) throw Error('请选择 1 至 10 份计划');
     const result: Group[] = [];
     for (const no of names) {
       const plan = await api<Plan>('plan', { no });
-      const filter = new Set(offer?.numbers?.map(String) || []);
+      if (plan.no !== no || (offer?.rev && offer.rev !== plan.rev))
+        throw Error('采购计划已变更，请重新指定生成范围');
+      const previous = groups.find((g) => g.plan.no === no);
+      const numbers = reload ? previous!.selected : offer?.numbers;
+      const filter = numbers && new Set(numbers);
       const selected = plan.lines
-        .filter((l) => Number(l.remaining) > 0 && (!filter.size || filter.has(String(l.n))))
+        .filter((l) => Number(l.remaining) > 0 && (!filter || filter.has(String(l.n))))
         .map((l) => String(l.n));
-      if (filter.size && filter.size !== selected.length)
+      if (filter && filter.size !== selected.length)
         throw Error('指定行有已完成或不存在的需求，请核对计划行号');
       const match = selected.length
         ? await api<Match>('matches', { no: plan.no, rev: plan.rev, numbers: selected.map(Number) })
         : { matches: [], suppliers: [], fields: [] };
-      const draft = group(plan, match, selected);
-      result.push(offer?.picks?.length ? applyPicks(draft, offer.picks, tell) : draft);
+      if (offer && latestSignal.current !== signal) return;
+      const draft = group(plan, match, selected, offer ? previous : undefined);
+      result.push(offer?.picks.length ? applyPicks(draft, offer.picks, tell) : draft);
     }
     setGroups(result);
     move('review');
   }
   const loadPlan = (no: string) => loadPlans([no]);
-  function go(names: string[]) {
-    void run('正在匹配供应商并核对相似台账', () => loadPlans(names));
+  function go(names: string[], reload = false) {
+    void run('正在匹配供应商并核对相似台账', () => loadPlans(names, undefined, reload));
   }
 
   // Only ApprovalCard calls issue. Neither assistant text nor a preview commits.
@@ -131,35 +140,47 @@ function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Pro
     });
   }
   const last = files.at(-1);
-  const signal = refCode || (latest && last ? 'file:' + (last.path || last.name) + ':' + files.length : '');
+  const signal = scopeFailed
+    ? 'failed:' + turn
+    : refCode || (latest && last ? 'file:' + (last.path || last.name) + ':' + files.length : '');
+  // Hide the previous ticket immediately and discard any late preview for the old selection.
+  const reviewingOffer = !!(scopeFailed || refCode) && signal !== resolvedSignal;
   useEffect(() => {
+    latestSignal.current = signal;
     if (!loaded || busy || work || !signal || seen.current === signal) return;
     seen.current = signal;
     if (turn && receipts.at(-1)?.turn === turn) {
+      resolveSignal(signal);
       if (step === 'idle') move('done');
       return;
     }
     void run('正在读取采购任务', async () => {
+      if (scopeFailed) throw Error('未取得有效的生成范围，请重新指定计划和行号');
       const a = refCode ? await api<Offer>('offer', { ref: refCode }) : {};
-      if (
-        step === 'review' &&
-        a.kind === 'generate' &&
-        a.picks?.length &&
-        groups.some((g) => g.plan.no === a.no)
-      ) {
-        setGroups(groups.map((g) => (g.plan.no === a.no ? applyPicks(g, a.picks!, tell) : g)));
-        return;
-      }
-      if (!['idle', 'done'].includes(step)) {
-        if (a.kind === 'generate') tell('请先完成或取消当前核对。');
-        return;
-      }
+      if (latestSignal.current !== signal) return;
+      if (a.kind === 'allocated') throw Error('指定范围已全部分配，请勿重复生成');
+      if (refCode && a.kind !== 'generate' && a.kind !== 'import')
+        throw Error('核对单已失效，请重新指定生成范围');
       tell('');
       if (a.kind === 'generate') {
-        if (a.no) await loadPlans([a.no], a);
-        else await listPlans();
+        const scope = offerScope(a);
+        if (step === 'review' && scope.adjustOnly) {
+          const target = groups.find((g) => g.plan.no === scope.no);
+          if (reviewBlocked || !target || (scope.rev && target.plan.rev !== scope.rev))
+            throw Error('指定计划与当前核对单不符，请重新指定生成范围');
+          const updated = applyPicks(target, scope.picks, tell);
+          setGroups(groups.map((g) => (g === target ? updated : g)));
+        } else if (scope.no && (step === 'idle' || step === 'done' || (step === 'review' && scope.numbers))) {
+          // An explicit scope replaces all previous plans, including a batch-import review.
+          await loadPlans([scope.no], scope);
+        } else if (step === 'idle' || step === 'done') {
+          await listPlans();
+        } else {
+          tell('请先完成或取消当前核对。');
+        }
         return;
       }
+      if (!['idle', 'done'].includes(step)) return;
       if (a.kind === 'import' || (latest && last)) {
         if (!files.length) {
           tell('请在输入框选择采购计划 Excel 原件并发送。');
@@ -176,6 +197,11 @@ function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Pro
         }
         if (last) startBatch([last]);
       }
+    }).then((ok) => {
+      // A rejected or expired proposal must not leave the previous, broader approval available.
+      if (latestSignal.current !== signal) return;
+      if (!ok && (refCode || scopeFailed) && step === 'review') blockReview(true);
+      resolveSignal(signal);
     });
   }, [signal, busy, work, loaded, recentCount]);
   const fileOptions = files.map((x, i) => ({
@@ -234,7 +260,7 @@ function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Pro
       )}
       {notice && <p role="status">{notice}</p>}
       {work && <p role="status">{work}…</p>}
-      <fieldset disabled={!!work}>
+      <fieldset disabled={!!work || busy || reviewingOffer}>
         {step === 'idle' && (
           <div className="syd-actions">
             {files.length > 0 && <button onClick={pickedFiles}>从会话附件导入计划</button>}
@@ -333,13 +359,13 @@ function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Pro
         {step === 'import' && (
           <ImportReview id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />
         )}
-        {step === 'review' && (
+        {step === 'review' && !reviewBlocked && !reviewingOffer && (
           <LedgerReview
             groups={groups}
             setGroups={setGroups}
             api={api}
             submit={submit}
-            refresh={() => go(groups.map((g) => g.plan.no))}
+            refresh={() => go(groups.map((g) => g.plan.no), true)}
           />
         )}
       </fieldset>

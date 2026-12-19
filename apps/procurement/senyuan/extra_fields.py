@@ -153,43 +153,63 @@ def parse(f, v):
     return s
 
 
-def apply(doc, values, files=None, meta=None):
+def prepare(values, files, meta, doc=None):
+    """核对可写字段、必填值和原件内容。预览和整批复核时均不落盘。"""
     files = files or {}
     a.require(isinstance(values, dict) and isinstance(files, dict), "请刷新扩展字段")
-    meta = meta if meta is not None else schema()
     editable = {f["key"]: f for f in meta if f["edit"]}
     a.require(
         not (values.keys() & files.keys()) and (values.keys() | files.keys()) <= editable.keys(),
         "字段已变更或不允许写入，请刷新",
     )
-    if not doc.is_new():
-        doc.check_permission("read")
-    diffs = []
-    pending = []
+    entries = []
     for k, f in editable.items():
-        old = doc.get(k)
         if k in files:
-            a.require(f["type"] == "Attach", "不是附件字段")
             item = files[k]
+            a.require(f["type"] == "Attach" and isinstance(item, dict), "请核对附件字段")
             name = item.get("name", "")
             a.require(
-                name and name == Path(name).name and "\\" not in name and len(name) <= 140, "请检查文件名"
+                isinstance(name, str) and name and name == Path(name).name and "\\" not in name
+                and len(name) <= 140, "请检查文件名"
             )
-            raw = base64.b64decode(item["data"], validate=True)
+            try:
+                raw = base64.b64decode(item.get("data", ""), validate=True)
+            except (ValueError, TypeError):
+                frappe.throw("无法读取附件，请重新上传")
             sy_validate_file(name, raw)
+            entries.append((f, (name, raw)))
+        elif k in values:
+            a.require(f["type"] != "Attach", "请上传附件原件")
+            entries.append((f, parse(f, values[k])))
+        elif f["required"] and f["type"] != "Check":
+            value = doc.get(k) if doc is not None else f.get("default")
+            a.require(value not in (None, ""), "请填写" + f["label"])
+    return entries
+
+
+def apply_prepared(doc, entries):
+    diffs, pending = [], []
+    for f, value in entries:
+        k = f["key"]
+        old = doc.get(k)
+        if f["type"] == "Attach":
+            name, raw = value
             file = save_file(name, raw, doc.doctype, None if doc.is_new() else doc.name, is_private=1, df=k)
             a.require(file.file_url.startswith("/private/files/"), "附件必须是私有文件")
-            doc.set(k, file.file_url)
+            value = file.file_url
             pending.append((file.name, k))
-        if k in values:
-            a.require(f["type"] != "Attach", "请上传附件原件")
-            doc.set(k, parse(f, values[k]))
-        if f["required"] and f["type"] != "Check":
-            a.require(doc.get(k) not in (None, ""), "请填写" + f["label"])
+        doc.set(k, value)
         before, after = display(f, old), display(f, doc.get(k))
         if before != after:
             diffs.append((f["label"], before, after))
     return diffs, pending
+
+
+def apply(doc, values, files=None, meta=None):
+    if not doc.is_new():
+        doc.check_permission("read")
+    entries = prepare(values, files, meta if meta is not None else schema(), doc)
+    return apply_prepared(doc, entries)
 
 
 def bind(doc, pending):

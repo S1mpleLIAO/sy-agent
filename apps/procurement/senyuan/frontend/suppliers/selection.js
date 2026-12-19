@@ -250,6 +250,7 @@ function choices(batches) {
         '<div class="notice">暂缓 ' +
         (all.length - batches2.reduce((n, v) => n + v.numbers.length, 0)) +
         ' 条。请核对以下供应商、数量和操作，提交后正式入账。</div>' +
+        (r.warnings || []).map((msg) => '<div class="notice" role="alert">' + esc(msg) + '</div>').join('') +
         escRows(['计划', '序号', '物料', '操作', '供应商 / 原因', '数量'], r.summary);
       const stack = form.querySelector('.body .stack'),
         submit = form.querySelector('[type=submit]'),

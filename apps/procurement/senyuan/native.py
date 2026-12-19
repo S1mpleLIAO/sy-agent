@@ -169,7 +169,7 @@ def query(data=None):
     page = max(1, int(d.get("page", 1)))
     start = (page - 1) * limit
     out = dict(
-        today=today(), scope=scope, count=len(rows), page=page, more=start + limit < len(rows), dates=span
+        today=today(), scope=scope, count=len(rows), page=page, more=start + limit < len(rows), dates=span, by=by
     )
     if pl:
         out["plans"] = len({r["no"] for r in rows})
@@ -181,6 +181,8 @@ def query(data=None):
             out.update(groups=stats["groups"][start : start + limit], groupCount=stats["groupCount"])
         if f["mode"] == "price":
             out.update(prices=stats["prices"][start : start + limit], priceCount=stats["priceCount"])
+        # 两种汇总可以同时请求，最后一个分组展示完才结束翻页。
+        out["more"] = start + limit < max(out.get("groupCount", 0), out.get("priceCount", 0))
     if not group and f["mode"] not in ("stats", "price"):
         keys = (
             "no n name spec code qty due progress remaining"
@@ -214,21 +216,29 @@ def plan_import(data=None):
 @frappe.whitelist(methods=["POST"])
 def build_ledger(data=None):
     """Prepare supplier and duplication review for unallocated plan lines, never create a ledger."""
+    from senyuan.dialog import proposal, proposal_picks
+
     d = request(data)
+    a.require(d.keys() <= {"no", "numbers", "assignments"}, "请核对计划编号、序号和分配")
     no = str(d.get("no") or "").strip()
-    nums = d.get("numbers") or []
+    nums = d.get("numbers", [])
     a.require(
-        isinstance(nums, list) and len(nums) <= 200 and all(str(n).isdigit() for n in nums),
+        isinstance(nums, list)
+        and ("numbers" not in d or 1 <= len(nums) <= 200)
+        and all(str(n).isdigit() for n in nums)
+        and len(set(map(str, nums))) == len(nums),
         "请核对计划明细序号",
     )
-    from senyuan.dialog import proposal
-
+    picks = proposal_picks(d["assignments"]) if "assignments" in d else []
+    assigned = {p["line"] for p in picks}
+    wanted = set(map(str, nums)) or assigned
+    a.require(assigned <= wanted, "指定供应商的行不在本次生成范围内")
+    a.require(no or not wanted, "指定明细时请提供计划编号")
     if not no:
         return dict(**proposal("generate"), action="请在对话内选择计划，默认选择待采行，可展开调整范围，回复末尾列出 card 值。")
     sy_ensure_read(a.PLAN, no)
     doc = frappe.get_doc(a.PLAN, no)
     progress = sy_allocations()
-    wanted = {str(n) for n in nums}
     a.require(wanted <= {str(l.line_number) for l in doc.items}, "部分序号不属于该采购计划")
     selected = [
         l
@@ -236,7 +246,15 @@ def build_ledger(data=None):
         if (not wanted or str(l.line_number) in wanted) and sy_balance(l, progress)["progress"] != "已生成"
     ]
     if not selected:
-        return dict(plan=no, submitted=False, count=0, action="选择范围已全部分配，请勿重复生成")
+        # Even a zero-row response must supersede a broader ticket in the current conversation.
+        return dict(
+            **proposal("allocated", doc.name),
+            plan=no,
+            count=0,
+            action="选择范围已全部分配，请勿重复生成。请在回复末尾单独列出 card 值以停止旧核对。",
+        )
+    chosen = [l.line_number for l in selected]
+    a.require(assigned <= set(map(str, chosen)), "部分指定行已全部分配，请重新核对范围")
     candidates = sy_recommend_suppliers(
         dict(no=no, rev=a.version(doc), numbers=[l.line_number for l in selected[:12]])
     )
@@ -261,8 +279,11 @@ def build_ledger(data=None):
                 possible=len(r["possible"]),
             )
         )
-    chosen = [l.line_number for l in selected]
-    offer = proposal("generate", doc.name, chosen if nums else [], d.get("assignments"))
+    # Initial assignment-only cards are scoped to those lines. In a review they only edit existing picks.
+    offer = proposal(
+        "generate", doc.name, chosen if wanted else [], picks,
+        adjust_only=bool(picks and not nums), rev=a.version(doc),
+    )
     return dict(
         **offer,
         plan=no,

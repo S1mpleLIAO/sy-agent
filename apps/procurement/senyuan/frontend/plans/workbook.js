@@ -10,7 +10,17 @@ function original(name, raw) {
   let b = raw;
   return new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], name);
 }
-function sheetRows(doc, strings, title, date) {
+function parsePlanDate(value) {
+  const t = String(value ?? '').trim();
+  if (/^\d{5}(?:\.\d+)?$/.test(t))
+    return new Date((Math.floor(Number(t)) - 25569) * 86400000).toISOString().slice(0, 10);
+  const m = t.match(/(?:^|\D)(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})(?!\d)/);
+  if (!m) return '';
+  const iso = m[1] + '-' + pad(m[2]) + '-' + pad(m[3]);
+  const day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return day.toISOString().slice(0, 10) === iso ? iso : '';
+}
+function sheetRows(doc, strings, title) {
   let rows = [],
     last = 1;
   const pos = (v) => [...v.replace(/[^A-Z]/g, '')].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0);
@@ -32,7 +42,7 @@ function sheetRows(doc, strings, title, date) {
         +val < 60000 &&
         ['计划', '洗扫车对照', '冬季除雪长周期件'].includes(title)
       )
-        val = date(val);
+        val = parsePlanDate(val);
       cells[x] = val;
       last = Math.max(last, x);
     }
@@ -189,12 +199,7 @@ async function parseBook(file, sheetIndex = -1) {
     }
     table.push(r);
   }
-  function date(t = '') {
-    if (/^\d{5}$/.test(t)) return new Date((+t - 25569) * 86400000).toISOString().slice(0, 10);
-    let m = t.match(/(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})/);
-    return m ? m[1] + '-' + pad(m[2]) + '-' + pad(m[3]) : '';
-  }
-  if (sheetIndex >= 0) return sheetRows(doc, strings, sh.getAttribute('name'), date);
+  if (sheetIndex >= 0) return sheetRows(doc, strings, sh.getAttribute('name'));
   let title = table[0]?.A || '',
     lines = table
       .filter((r) => /^\d+$/.test(r.A))
@@ -203,7 +208,7 @@ async function parseBook(file, sheetIndex = -1) {
         name: r.B || '',
         spec: r.C || '',
         qty: r.D || '',
-        due: date(r.E),
+        due: parsePlanDate(r.E),
         code: r.F || '',
         note: r.G || '',
         raw: r.E,
@@ -218,16 +223,16 @@ async function parseBook(file, sheetIndex = -1) {
     throw Error('请核对序号、品名、数量及供货日期，使用现有液压计划列序。');
   let headerNo = title.match(/[A-Za-z]+-\d+/)?.[0] || '',
     fileNo = file.name.match(/液压(\d+)\.xlsx$/i)?.[1],
-    fileDate = date(file.name),
+    fileDate = parsePlanDate(file.name),
     warning = '';
-  if (fileNo && ('YY-' + fileNo !== headerNo || (fileDate && fileDate !== date(title))))
+  if (fileNo && ('YY-' + fileNo !== headerNo || (fileDate && fileDate !== parsePlanDate(title))))
     warning =
       '文件名为 ' +
       file.name +
       '，表头为 ' +
       headerNo +
       '（' +
-      date(title) +
+      parsePlanDate(title) +
       '）。暂按表头展示，生成前请核对。';
   return {
     sheetNames,
@@ -235,10 +240,10 @@ async function parseBook(file, sheetIndex = -1) {
     fileNo: fileNo ? 'YY-' + fileNo : '',
     warning,
     no: title.match(/[A-Za-z]+-\d+/)?.[0] || '',
-    date: date(title),
+    date: parsePlanDate(title),
     src: file.name.includes('液压') ? '液压' : '',
     lines,
     file: file.name,
   };
 }
-export { original, sheetRows, columnLetter, preview, parseBook };
+export { original, parsePlanDate, sheetRows, columnLetter, preview, parseBook };

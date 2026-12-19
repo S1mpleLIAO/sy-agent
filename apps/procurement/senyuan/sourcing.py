@@ -3,10 +3,11 @@
 import re
 import unicodedata
 from collections import defaultdict
+from decimal import Decimal
 
 import frappe
 
-from senyuan.services.common import drawing
+from senyuan.services.common import drawing, number
 
 
 def norm(value):
@@ -68,6 +69,29 @@ def bulk_vendor(options, flags, possible, matched_vendors, drawings):
     return ""
 
 
+def _qty(value):
+    return Decimal(str(value or 0))
+
+
+def _link_amount(line, record):
+    """Display and validate the same purchase amount even after the record is locked."""
+    qty = getattr(record, "purchased_qty", None)
+    unit = getattr(record, "purchase_unit", None)
+    # Only legacy rows with neither purchase field may inherit the original request.
+    if not qty and not unit:
+        qty, unit = record.request_qty, record.unit_label
+    qty = _qty(qty)
+    shown = number(qty) + (unit or "") if qty else "数量未填"
+    planned, requested, purchased = norm(line.unit_label), norm(record.unit_label), norm(unit)
+    if not planned or not purchased:
+        return shown, "数量单位不明"
+    if planned != purchased or (requested and requested != planned):
+        return shown, "数量单位不同"
+    if not qty == _qty(line.request_qty) == _qty(record.request_qty):
+        return shown, "数量与计划不符"
+    return shown, ""
+
+
 def candidates(plan, lines):
     import hashlib
 
@@ -80,6 +104,8 @@ def candidates(plan, lines):
         "specification",
         "product_code",
         "request_qty",
+        "purchased_qty",
+        "purchase_unit",
         "supplier",
         "plan_date",
         "order_state",
@@ -122,6 +148,7 @@ def candidates(plan, lines):
         historical_specs = {}
         historical_codes = {}
         missing_code = bool(not norm(l.product_code) and norm(l.specification))
+        missing_spec = bool(norm(l.product_code) and not norm(l.specification))
         matched_vendors = set()
         historical_drawings = set()
         for other in plan.items:
@@ -136,6 +163,15 @@ def candidates(plan, lines):
             ):
                 historical_codes.setdefault(
                     norm(other.product_code), ("第 " + str(other.line_number) + " 行", other)
+                )
+            if (
+                missing_spec
+                and kind in ("drawing", "no_spec")
+                and norm(other.product_code) == norm(l.product_code)
+                and norm(other.specification)
+            ):
+                historical_specs.setdefault(
+                    norm(other.specification), ("第 " + str(other.line_number) + " 行", other)
                 )
             if kind in ("same_code", "same_spec", "different_drawing"):
                 flags.append(
@@ -152,7 +188,9 @@ def candidates(plan, lines):
                 )
         for r in groups[norm(l.item_title)]:
             same = bool(
-                plan.plan_date and str(r.plan_date) == str(plan.plan_date) and r.request_qty == l.request_qty
+                plan.plan_date
+                and str(r.plan_date) == str(plan.plan_date)
+                and _qty(r.request_qty) == _qty(l.request_qty)
             )
             kind = match(l, r, same)
             if not kind:
@@ -180,16 +218,14 @@ def candidates(plan, lines):
             by_spec = missing_code and norm(l.specification) == norm(r.specification)
             if by_spec and norm(r.product_code):
                 historical_codes.setdefault(norm(r.product_code), (r.name, r))
-            if by_code and not norm(l.specification) and norm(r.specification):
-                historical_specs.setdefault(norm(r.specification), r)
+            if by_code and missing_spec and norm(r.specification):
+                historical_specs.setdefault(norm(r.specification), (r.name, r))
             if same:
-                why = ""
+                amount, why = _link_amount(l, r)
                 if r.plan or r.source_line:
                     why = "已有计划关联"
                 elif r.ledger_status == "已归档":
                     why = "已归档，请先重新打开"
-                elif norm(r.unit_label) and norm(l.unit_label) and norm(r.unit_label) != norm(l.unit_label):
-                    why = "数量单位不同"
                 possible.append(
                     dict(
                         id=r.name,
@@ -200,7 +236,7 @@ def candidates(plan, lines):
                         item=r.item_title,
                         spec=r.specification or "",
                         code=r.product_code or "",
-                        qty=("{:g}".format(r.request_qty)) + (r.unit_label or ""),
+                        qty=amount,
                         day=str(r.plan_date),
                         due=str(r.planned_date or ""),
                         contract=r.contract or r.legacy_contract or "",
@@ -256,11 +292,11 @@ def candidates(plan, lines):
                     )
                 )
         if len(historical_specs) > 1:
-            for entry in historical_specs.values():
+            for entry_id, entry in historical_specs.values():
                 flags.append(
                     dict(
-                        reason="同品名、同编码有多种历史规格，请核对",
-                        id=entry.name,
+                        reason="同品名、同编码对应多个规格，请核对",
+                        id=entry_id,
                         spec=entry.specification,
                         code=entry.product_code,
                     )
@@ -287,13 +323,14 @@ def candidates(plan, lines):
     return results
 
 
-def verify(data, p, lines, require):
+def verify(data, p, lines, require, *, locked_targets=None):
     vendors = data.get("vendors")
     require(isinstance(vendors, dict), "请刷新页面，并为所选明细逐行确定供应商。")
     links = data.get("links", {})
     require(isinstance(links, dict), "关联参数错误。")
+    by_number = {str(line.line_number): line for line in lines}
     require(
-        not (set(links) & set(vendors)) and set(links) | set(vendors) == {str(l.line_number) for l in lines},
+        not (set(links) & set(vendors)) and set(links) | set(vendors) == set(by_number),
         "每条计划明细必须选择关联已有台账或指定供应商新建台账。",
     )
     targets = {}
@@ -351,7 +388,10 @@ def verify(data, p, lines, require):
             )
     existing = {}
     for ledger, key in sorted(targets.items()):
-        doc = frappe.get_doc("SY Ledger", ledger, for_update=True)
+        doc = (
+            locked_targets[ledger] if locked_targets is not None
+            else frappe.get_doc("SY Ledger", ledger, for_update=True)
+        )
         require(
             str(doc.modified) == links[key]["rev"]
             and not doc.plan
@@ -360,5 +400,7 @@ def verify(data, p, lines, require):
             and doc.order_state != "已取消",
             "原台账已被修改、关联、取消或归档，请刷新核对。",
         )
+        _, blocked = _link_amount(by_number[key], doc)
+        require(not blocked, "第 " + key + " 行的已有台账" + blocked + "，请刷新核对。")
         existing[key] = doc
     return vendors, existing
