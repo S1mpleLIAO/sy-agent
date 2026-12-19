@@ -1,0 +1,46 @@
+--- a/server/src/knowwork_server/attachments/types.py
++++ b/server/src/knowwork_server/attachments/types.py
+@@ -15,6 +15,7 @@
+     DOCX = "docx"
+     PPTX = "pptx"
+     XLSX = "xlsx"
++    XLS = "xls"
+     TEXT = "text"
+     PNG = "png"
+     JPEG = "jpeg"
+@@ -31,7 +32,7 @@
+ PROSE_EXTENSIONS = frozenset({"md", "markdown", "txt"})
+ 
+ EXTENSIONS = {
+-    "pdf": Kind.PDF, "doc": Kind.DOC, "docx": Kind.DOCX, "pptx": Kind.PPTX, "xlsx": Kind.XLSX,
++    "pdf": Kind.PDF, "doc": Kind.DOC, "docx": Kind.DOCX, "pptx": Kind.PPTX, "xlsx": Kind.XLSX, "xls": Kind.XLS,
+     "md": Kind.TEXT, "markdown": Kind.TEXT, "txt": Kind.TEXT, "csv": Kind.TEXT, "json": Kind.TEXT,
+     "png": Kind.PNG, "jpg": Kind.JPEG, "jpeg": Kind.JPEG,
+ }
+@@ -40,6 +41,7 @@
+     Kind.DOC: "application/msword",
+     Kind.DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+     Kind.PPTX: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
++    Kind.XLS: "application/vnd.ms-excel",
+     Kind.XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+     Kind.TEXT: "text/plain",
+     Kind.PNG: "image/png",
+@@ -64,7 +66,7 @@
+ 
+ 
+ UNSUPPORTED = ("unsupported_format",
+-               "格式不支持：仅支持 PDF、Word(doc、docx)、PPT(pptx)、Excel(xlsx)、Markdown、TXT、CSV、JSON、图片(png、jpg)")
++               "格式不支持：仅支持 PDF、Word(doc、docx)、PPT(pptx)、Excel(xls、xlsx)、Markdown、TXT、CSV、JSON、图片(png、jpg)")
+ 
+ 
+ @dataclass(frozen=True)
+@@ -81,6 +83,9 @@
+         raise AttachmentRejected("empty_file", "文件是空的")
+     if kind is Kind.PDF:
+         _check_pdf(data)
++    elif kind is Kind.XLS:
++        if not data.startswith(_OLE) or not any(k.encode('utf-16-le') in data for k in ('Workbook','Book')):
++            raise _mismatch()
+     elif kind is Kind.DOC:
+         _check_legacy_word(data)
+     elif kind in _IMAGE_MAGIC:

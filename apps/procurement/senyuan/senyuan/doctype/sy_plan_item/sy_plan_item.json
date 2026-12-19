@@ -1,0 +1,87 @@
+{
+ "doctype": "DocType",
+ "name": "SY Plan Item",
+ "module": "Senyuan",
+ "engine": "InnoDB",
+ "creation": "2026-12-17 08:00:00",
+ "modified": "2026-12-18 15:50:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "istable": 1,
+ "autoname": "",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "line_number",
+  "item_title",
+  "specification",
+  "product_code",
+  "request_qty",
+  "unit_label",
+  "planned_date",
+  "plan_note",
+  "extra_note",
+  "sy_drawing"
+ ],
+ "fields": [
+  {
+   "fieldname": "line_number",
+   "label": "原序号",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "item_title",
+   "label": "品名",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "specification",
+   "label": "规格或材质",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "product_code",
+   "label": "产品编码",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "request_qty",
+   "label": "需求数量",
+   "fieldtype": "Float",
+   "precision": "6"
+  },
+  {
+   "fieldname": "unit_label",
+   "label": "单位",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "planned_date",
+   "label": "计划供货时间",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "plan_note",
+   "label": "计划备注",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "extra_note",
+   "label": "原表补充信息",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "sy_drawing",
+   "label": "图纸编号",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

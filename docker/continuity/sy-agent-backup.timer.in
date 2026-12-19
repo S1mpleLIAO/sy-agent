@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Senyuan schedules every quarter hour
+
+[Timer]
+OnCalendar=*-*-* *:00,15,30,45:00
+Persistent=true
+AccuracySec=15s
+Unit=sy-agent-backup.service
+
+[Install]
+WantedBy=timers.target

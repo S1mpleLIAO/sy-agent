@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sy-kw"
+version = "0.2.0"
+requires-python = ">=3.10"
+dependencies = ["knowwork-server==0.1.9"]
+
+[project.entry-points."knowwork.extensions"]
+sy-procurement = "sy_kw:extension"

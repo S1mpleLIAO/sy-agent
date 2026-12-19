@@ -1,0 +1,99 @@
+.tools.sy-dates{background:#f8faff;gap:12px;padding-block:10px}
+.sy-range,.sy-presets{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.sy-range{color:#687893}
+.sy-range input,.sy-range select{height:34px;min-width:0;font-size:13px;background:#fff;color:#243858}
+.sy-range input{width:149px;padding:0 8px;font-variant-numeric:tabular-nums}
+.sy-range select{padding:0 8px}
+.sy-presets{gap:3px}
+.sy-presets .sy-when{border:1px solid transparent;color:#526987;background:transparent;height:30px;padding:0 10px;font-size:13px;box-shadow:none}
+.sy-presets .sy-when:hover{background:#eef3fa;color:#2256ce}
+.sy-presets .sy-when[aria-pressed=true]{color:#1956d7;background:#e6efff;font-weight:600}
+#sy-datecount{margin-left:auto;color:#506580;font-size:13px;font-variant-numeric:tabular-nums}
+#sy-datecount.sy-range-error{color:#b42b1e}
+.sy-views{flex:none}
+.sy-clock{font-size:13px;color:#405579;padding:11px 0;font-variant-numeric:tabular-nums}
+.sy-trace{margin-bottom:12px}
+.sy-trace summary{cursor:pointer;color:#3a557b;font-size:13px}
+.sy-trace .grid{margin-top:14px;overflow-wrap:anywhere;font-size:13px}
+.sy-trace .grid>div{min-width:0}
+.sy-trace small{display:block;margin-bottom:4px}
+.sy-stamp{font-variant-numeric:tabular-nums;white-space:nowrap}
+.sy-stamp small,.sc.plans td small{display:block;color:#6b7d98;margin-top:3px}
+#list .sc.fixed.work{max-height:calc(100dvh - 466px);min-height:240px}
+#list .sc.fixed.plans{max-height:calc(100dvh - 344px);min-height:240px}
+.sc.sy-detail-lines th:first-child,.sc.plans thead th:last-child{position:sticky;top:0;z-index:3}
+.sc.sy-detail-lines td:first-child{z-index:1}
+@media(max-width:780px){
+.tools.sy-dates{gap:8px;padding:10px 12px}
+.sy-range{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);width:100%}
+.sy-range svg{display:none}
+.sy-range select{grid-column:1/-1}
+.sy-range input{width:100%;padding:0 4px}
+.sy-presets .sy-when{padding:0 7px}
+#sy-datecount{margin-left:0}
+#list .sc.fixed.work,#list .sc.fixed.plans{max-height:60dvh}
+}
+
+/* 采购台账：筛选栏按工作区宽度适配，计划页沿用原布局。 */
+.sy-ledger-panel{container-type:inline-size}
+.sy-ledger-panel>.tools{padding:9px 14px;gap:7px}
+.sy-ledger-panel>.tools.between{padding-block:10px}
+.sy-ledger-panel>.tools.sy-bulk{padding-block:7px}
+.sy-ledger-panel>.tools>button:not(.link){height:33px;padding-inline:10px;font-size:13px}
+.sy-ledger-panel .sy-ledger-filter{background:#f8faff}
+.sy-ledger-filter .sy-dates{display:contents}
+.sy-ledger-filter .sy-range{gap:4px;font-size:12px}
+.sy-ledger-filter .sy-range select{width:112px}
+.sy-ledger-filter .sy-range svg,#sy-quick{display:none}
+.sy-ledger-filter .sy-range input{width:125px;padding-inline:4px;font-size:12px}
+.sy-ledger-filter .sy-range select,.sy-ledger-filter>select,.sy-ledger-filter #sy-quick{height:34px;padding-inline:6px 2px;font-size:13px}
+.sy-ledger-filter .sy-presets{gap:0}
+.sy-ledger-filter .sy-presets .sy-when{padding:0 6px}
+.sy-ledger-filter .search{flex:1 1 140px;min-width:118px;gap:5px;padding-inline:7px}
+.sy-ledger-filter .search input{width:100%;height:32px;font-size:13px}
+.sy-ledger-filter .search svg{flex:none}
+.sy-ledger-filter .link{font-size:13px}
+.sy-ledger-panel .sy-ledger-filter>button.sy-more{padding-inline:7px;gap:4px}
+.sy-ledger-filter>select[aria-label="全部供应商"]{width:clamp(114px,11cqw,190px)}
+.sy-ledger-filter>select:not([aria-label="全部供应商"]){width:86px}
+.sy-ledger-panel #list .sc.fixed.work{max-height:calc(100dvh - 374px)}
+.sy-ledger-panel #list .sc.work tbody td{padding-block:6px}
+@container (min-width:980px){
+ .sy-ledger-filter{flex-wrap:nowrap}
+ .sy-ledger-filter .sy-range,.sy-ledger-filter .sy-presets{flex:none;flex-wrap:nowrap}
+}
+@container (max-width:1160px) and (min-width:780px){
+ .sy-ledger-filter .sy-presets{display:none}
+ .sy-ledger-filter #sy-quick{display:block;width:84px}
+ .sy-ledger-panel>.sy-ledger-filter{gap:5px;padding-inline:10px}
+ .sy-ledger-filter .sy-range input{width:120px}
+ .sy-ledger-filter>select:not([aria-label="全部供应商"]){width:80px}
+ .sy-ledger-filter .sy-more svg{display:none}
+ .sy-ledger-filter .sy-range select{width:108px}
+ .sy-ledger-filter .search{min-width:96px}
+ .sy-ledger-panel .sy-ledger-filter>button.sy-more{padding-inline:4px}
+}
+@container (max-width:979px){
+ .sy-ledger-panel #list .sc.fixed.work{max-height:calc(100dvh - 420px)}
+ .sy-ledger-filter .sy-range{order:2;flex:auto;justify-content:flex-start}
+ .sy-ledger-filter #sy-quick,.sy-ledger-filter .sy-presets{order:3}
+ .sy-ledger-filter .search{flex-basis:32%}
+}
+@container (max-width:779px){
+ .sy-ledger-panel>.tools{padding-inline:10px;gap:6px}
+ .sy-ledger-filter .search{flex-basis:100%}
+ .sy-ledger-filter .sy-range{flex-basis:100%;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+ .sy-ledger-filter .sy-range select{grid-column:1/-1;width:100%}
+ .sy-ledger-filter .sy-range input{width:100%}
+ .sy-ledger-filter .sy-presets{width:100%;justify-content:space-between}
+ .sy-ledger-panel #list .sc.fixed.work{max-height:60dvh}
+}
+@container (min-width:1161px) and (max-width:1270px){
+ .sy-ledger-filter .sy-presets .sy-when{padding-inline:4px}
+ .sy-ledger-filter .search{min-width:110px}
+ .sy-ledger-panel>.sy-ledger-filter{gap:6px;padding-inline:12px}
+}
+@container (min-width:780px) and (max-width:979px){
+ .sy-ledger-filter .search{flex-basis:calc(100% - 480px)}
+}
+

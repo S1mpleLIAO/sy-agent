@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+python3 -B -c 'import sys; sys.exit(0 if sys.version_info >= (3,12) else "请使用 Python 3.12 或更新版本")'
+# Compose reads its explicit per-service env file. The installer parses the root .env literally.
+export COMPOSE_DISABLE_ENV_FILE=1
+export PYTHONPATH="$PWD/runtime/python"
+if ! python3 -B -c 'import yaml' 2>/dev/null; then
+  python3 -B scripts/bootstrap_yaml.py
+fi
+exec python3 -B scripts/manage.py "$@"

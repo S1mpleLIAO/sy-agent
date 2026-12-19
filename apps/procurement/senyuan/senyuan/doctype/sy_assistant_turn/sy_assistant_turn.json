@@ -1,0 +1,54 @@
+{
+  "doctype": "DocType",
+  "name": "SY Assistant Turn",
+  "module": "Senyuan",
+  "engine": "InnoDB",
+  "creation": "2026-12-18 16:25:00",
+  "modified": "2026-12-18 16:25:00",
+  "modified_by": "Administrator",
+  "owner": "Administrator",
+  "istable": 0,
+  "autoname": "hash",
+  "track_changes": 0,
+  "allow_rename": 0,
+  "field_order": [
+    "account_key",
+    "thread_ref",
+    "subject_text",
+    "turn_body"
+  ],
+  "fields": [
+    {
+      "fieldname": "account_key",
+      "fieldtype": "Data",
+      "label": "账号标识",
+      "reqd": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "thread_ref",
+      "fieldtype": "Data",
+      "label": "会话标识",
+      "reqd": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "subject_text",
+      "fieldtype": "Data",
+      "label": "标题",
+      "reqd": 1
+    },
+    {
+      "fieldname": "turn_body",
+      "fieldtype": "Long Text",
+      "label": "问答记录",
+      "reqd": 1
+    }
+  ],
+  "permissions": [],
+  "links": [],
+  "actions": [],
+  "states": [],
+  "sort_field": "creation",
+  "sort_order": "DESC"
+}

@@ -1,0 +1,22 @@
+// Shared state for lists, forms and the current tab.
+export const ui = {
+  suppliers: [],
+  state: undefined,
+  page: ['#ledger', '#history'].includes(location.hash) ? 2 : 1,
+  q: '',
+  filters: {},
+  idx: 1,
+  selected: new Set(),
+  range: 7,
+  riskTab: 0,
+  catMode: 0,
+  timer: undefined,
+  expanded: false,
+  byLine: false,
+  dates: { key: '', from: '', to: '' },
+  slice: [],
+  previewIndex: 0,
+  section: 0,
+  seq: 0,
+  identity: '',
+};

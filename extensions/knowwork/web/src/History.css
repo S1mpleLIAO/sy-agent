@@ -1,0 +1,231 @@
+.kw-embed.sy-history-shell {
+  position: relative;
+  flex-direction: row;
+  color: #21334e;
+  background: #fff;
+}
+.sy-history,
+.sy-main,
+.sy-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.sy-main,
+.sy-pane,
+.sy-pane > .kw-chat {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.sy-pane[hidden] {
+  display: none;
+}
+.sy-main .kw-embed-header,
+.sy-history-title {
+  display: flex;
+  align-items: center;
+  height: 50px;
+  flex: none;
+  padding: 0 12px;
+  gap: 6px;
+  border-color: #e7edf4;
+}
+.sy-main .kw-embed-header {
+  justify-content: flex-start;
+}
+.sy-history {
+  background: #f6f8fb;
+  border-right: 1px solid #e5eaf1;
+  width: clamp(202px, 22%, 246px);
+  flex: none;
+  padding: 0 12px 12px;
+}
+.sy-history-title {
+  justify-content: space-between;
+  padding: 0 0 0 7px;
+  font-size: 14px;
+}
+.sy-history-title strong {
+  font-weight: 600;
+}
+.sy-history-shell button:not(:disabled) {
+  cursor: pointer;
+}
+.sy-history-shell .sy-icon {
+  display: inline-grid;
+  place-items: center;
+  color: #64758c;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  flex: none;
+}
+.sy-history-shell .sy-icon:hover {
+  color: #235bd2;
+  background: #e7effe;
+}
+.sy-history svg,
+.sy-icon svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.sy-history .sy-new,
+.sy-search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border-radius: 9px;
+  padding: 0 10px;
+  min-height: 36px;
+  margin: 3px 0 8px;
+  font-size: 13px;
+}
+.sy-history .sy-new {
+  justify-content: center;
+  background: white;
+  color: #1e4fa9;
+  border: 1px solid #d9e3f2;
+  box-shadow: 0 1px 3px #19335708;
+  font-weight: 550;
+}
+.sy-history .sy-new:hover {
+  border-color: #95b4f6;
+}
+.sy-search {
+  background: #ebeff5;
+  color: #6c7e95;
+  margin-bottom: 1px;
+}
+.sy-search:focus-within {
+  box-shadow: 0 0 0 1px #7da9f7 inset;
+  background: white;
+}
+.sy-search input {
+  min-width: 0;
+  flex: 1;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #243757;
+  outline: none;
+  font-size: 13px;
+}
+.sy-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.sy-list h3,
+.sy-list p {
+  margin: 18px 9px 6px;
+  color: #65758c;
+  font-size: 12px;
+  font-weight: 500;
+}
+.sy-list .sy-thread,
+.sy-older {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  line-height: 1.5;
+  padding: 8px 10px;
+  margin: 2px 0;
+  border-radius: 8px;
+  font-size: 14px;
+  width: 100%;
+  color: #293e59;
+}
+.sy-list .sy-thread:hover {
+  background: #eaeff6;
+}
+.sy-list .sy-thread[aria-current='true'] {
+  color: #174dbb;
+  background: #dfebff;
+  font-weight: 550;
+}
+.sy-list .sy-older {
+  font-size: 12px;
+  color: #1c59c4;
+  text-align: center;
+}
+.sy-warning {
+  font-size: 12px;
+  padding: 7px 12px;
+  background: #fff6db;
+  color: #87510b;
+}
+.sy-history-shell .sy-error {
+  margin: 12px 18px;
+  font-size: 13px;
+  color: #935220;
+}
+.sy-history-shell .sy-stamp {
+  color: #64758b;
+  font-size: 12px;
+  display: block;
+  margin-top: 12px;
+}
+.sy-history-shell .sy-feed .sy-caption {
+  margin: 5px 0 9px;
+  color: #64758b;
+  font-size: 12px;
+}
+.sy-history-shell .sy-turn:first-child {
+  margin-top: 0;
+  border: 0;
+}
+.sy-history-shell .sy-transcript {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+.sy-history-shell .sy-proc .sy-older {
+  width: auto;
+  margin: 12px auto;
+}
+.sy-history-shell .sy-feed .sy-wait {
+  font-size: 13px;
+  color: #677792;
+}
+@media (max-width: 760px) {
+  .sy-history {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(272px, 86%);
+    z-index: 5;
+    box-shadow: 8px 0 32px #11274719;
+  }
+  .sy-shade {
+    position: absolute;
+    inset: 0;
+    background: #10284642;
+    z-index: 4;
+    border: 0;
+  }
+  .sy-main .kw-embed-header {
+    gap: 3px;
+    padding: 0 7px;
+  }
+  .sy-main .sy-switch {
+    gap: 2px;
+  }
+  .sy-main .sy-switch button {
+    padding: 5px 7px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 380px) {
+  .sy-main .sy-switch button {
+    font-size: 12px;
+    padding: 5px;
+  }
+}
+.sy-task-entry {display:block;align-self:flex-end;padding:4px 12px;color:#255fbb;
+  border:1px solid #dbe5f4;border-radius:8px;background:#f6f9ff;font-size:13px;cursor:pointer}

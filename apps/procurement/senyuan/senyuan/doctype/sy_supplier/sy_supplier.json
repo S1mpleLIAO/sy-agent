@@ -1,0 +1,65 @@
+{
+ "doctype": "DocType",
+ "name": "SY Supplier",
+ "module": "Senyuan",
+ "engine": "InnoDB",
+ "creation": "2026-12-17 08:00:00",
+ "modified": "2026-12-17 08:00:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "istable": 0,
+ "autoname": "field:supplier_title",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "supplier_title",
+  "contact_name",
+  "contact_phone",
+  "remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "supplier_title",
+   "label": "供应商名称",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "contact_name",
+   "label": "联系人",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "contact_phone",
+   "label": "联系方式",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "remarks",
+   "label": "备注",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "森远采购员",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

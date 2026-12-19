@@ -1,0 +1,11 @@
+app_name = 'senyuan'
+app_title = '森远采购'
+app_publisher = '森远'
+app_description = '采购计划和采购台账'
+app_email = 'admin@senyuan.local'
+app_license = 'Proprietary'
+app_home = '/procurement'
+before_install = 'senyuan.access.install_role'
+add_to_apps_screen = [dict(name=app_name,title=app_title,logo='/assets/senyuan/logo.svg',route=app_home,has_permission='senyuan.access.permitted',sequence_id=1)]
+
+before_request = ['senyuan.agent.guard']

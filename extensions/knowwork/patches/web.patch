@@ -1,0 +1,73 @@
+--- a/web/src/features/chat/components/MessageList.tsx
++++ b/web/src/features/chat/components/MessageList.tsx
+@@ -4,7 +4,7 @@
+ import { previewKindOf } from '../../preview/previewKind';
+ import { useFileOpener } from './fileLinkContext';
+ import { MentionChips } from '../mentions/MentionChips';
+-import { useEffect, useRef } from 'react';
++import { createContext, Fragment, useContext, useEffect, useRef, type ComponentType } from 'react';
+ import { LoadingIndicator } from '@openai/apps-sdk-ui/components/Indicator';
+ import type { QuestionAnswer } from '../../../api/conversations';
+ import {
+@@ -53,6 +53,14 @@
+     path !== undefined && previewKindOf(name) !== 'none' ? () => open({ path }) : undefined;
+ }
+ 
++/** Optional host-provided message views. No provider means the native rendering. */
++export const MessageExtras = createContext<{
++  AttachmentActions?: ComponentType<{ items?: readonly AttachmentChip[] }>;
++  AnswerActions?: ComponentType<{ answer: string }>;
++  Tail?: ComponentType<{ state: ChatState }>;
++  formatAnswer?: (text: string) => string;
++}>({});
++
+ export function MessageList({
+   state,
+   onDecide,
+@@ -69,6 +77,7 @@
+   // 消息上的附件同回答里的文件链接、交付卡片：这里打得开（能继续这段对话）时才点得开
+   const openAttachment = sentAttachmentOpener(useFileOpener()?.openAttachment);
+   const busy = selectRunState(state) !== 'idle';
++  const { AttachmentActions, AnswerActions, Tail, formatAnswer } = useContext(MessageExtras);
+   const timeline = selectTimeline(state);
+   const lastRunId = state.runOrder[state.runOrder.length - 1];
+ 
+@@ -94,6 +103,7 @@
+                 openerOf={openAttachment}
+                 label="这条消息带的附件"
+               />
++              {!sending && AttachmentActions && <AttachmentActions items={entry.message.attachments} />}
+               <MentionChips items={entry.message.mentions ?? []} label="这条消息 @ 点名的内容" />
+               {entry.message.text ? (
+                 <div
+@@ -117,10 +127,11 @@
+         }
+         const run = state.runs[entry.runId];
+         if (!run) return null;
++        const answer = formatAnswer?.(run.answer) ?? run.answer;
+         return (
++          <Fragment key={`r-${entry.runId}`}>
+           <AssistantTurn
+-            key={`r-${entry.runId}`}
+-            run={run}
++            run={answer === run.answer ? run : { ...run, answer }}
+             approvals={selectRunApprovals(state, entry.runId)}
+             questions={selectRunQuestions(state, entry.runId)}
+             sources={state.citations}
+@@ -139,6 +150,8 @@
+             onFeedback={feedback ? (input) => feedback.submit(entry.runId, input) : undefined}
+             onRetract={feedback ? () => feedback.retract(entry.runId) : undefined}
+           />
++          {AnswerActions && answer && run.status === 'completed' && <AnswerActions answer={answer} />}
++          </Fragment>
+         );
+       })}
+       {selectAwaitingReply(state) ? (
+@@ -169,6 +182,7 @@
+             onAnswer={(answers) => onAnswer(question.id, answers)}
+           />
+         ))}
++      {Tail && <Tail state={state} />}
+       <div ref={endRef} />
+     </div>
+   );

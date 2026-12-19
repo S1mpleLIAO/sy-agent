@@ -1,0 +1,28 @@
+services:
+  sy-engine:
+    init: true
+  api:
+    init: true
+    stop_grace_period: 100s
+    command: ["python", "-B", "/opt/sy/group.py", "knowwork"]
+    environment:
+      KNOWWORK_JOB_CORE_SLOTS: ${KNOWWORK_JOB_CORE_SLOTS:-2}
+      KNOWWORK_JOB_ANALYSIS_SLOTS: ${KNOWWORK_JOB_ANALYSIS_SLOTS:-1}
+      KNOWWORK_JOB_GRACE_SECONDS: ${KNOWWORK_JOB_GRACE_SECONDS:-60}
+    volumes:
+      - ../../../../docker/group.py:/opt/sy/group.py:ro
+  worker:
+    profiles: [maintenance]
+networks:
+  backend: !override {external: true, name: sy-knowwork_backend}
+  edge: !override {external: true, name: sy-knowwork_edge}
+  egress: !override {external: true, name: sy-knowwork_egress}
+  host-link: !override {external: true, name: sy-knowwork_host-link}
+volumes:
+  db-secrets: !override {external: true, name: sy-knowwork_db-secrets}
+  dsh-data: !override {external: true, name: sy-knowwork_dsh-data}
+  host-secrets: !override {external: true, name: sy-knowwork_host-secrets}
+  pg-data: !override {external: true, name: sy-knowwork_pg-data}
+  redis-data: !override {external: true, name: sy-knowwork_redis-data}
+  rustfs-data: !override {external: true, name: sy-knowwork_rustfs-data}
+  secrets: !override {external: true, name: sy-knowwork_secrets}

@@ -1,0 +1,78 @@
+{
+ "doctype": "DocType",
+ "name": "SY Contract",
+ "module": "Senyuan",
+ "engine": "InnoDB",
+ "creation": "2026-12-17 08:00:00",
+ "modified": "2026-12-17 08:00:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "istable": 0,
+ "autoname": "field:contract_no",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "contract_no",
+  "supplier",
+  "signed_on",
+  "attachment",
+  "original_name",
+  "remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "contract_no",
+   "label": "合同号",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "supplier",
+   "label": "供应商",
+   "fieldtype": "Link",
+   "options": "SY Supplier",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "signed_on",
+   "label": "签订日期",
+   "fieldtype": "Date",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "attachment",
+   "label": "合同附件",
+   "fieldtype": "Attach"
+  },
+  {
+   "fieldname": "original_name",
+   "label": "文件名",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "remarks",
+   "label": "备注",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "森远采购员",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

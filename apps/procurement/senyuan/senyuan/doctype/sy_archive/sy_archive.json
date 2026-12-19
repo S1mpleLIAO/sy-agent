@@ -1,0 +1,79 @@
+{
+ "doctype": "DocType",
+ "name": "SY Archive",
+ "module": "Senyuan",
+ "engine": "InnoDB",
+ "creation": "2026-12-17 08:00:00",
+ "modified": "2026-12-17 08:00:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "istable": 0,
+ "autoname": "field:archive_no",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "archive_no",
+  "sheet_name",
+  "row_number",
+  "item_title",
+  "product_code",
+  "source_cells"
+ ],
+ "fields": [
+  {
+   "fieldname": "archive_no",
+   "label": "历史编号",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "sheet_name",
+   "label": "工作表",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "row_number",
+   "label": "原表行",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_title",
+   "label": "品名",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "product_code",
+   "label": "产品编码",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "source_cells",
+   "label": "原始十六列",
+   "fieldtype": "Long Text",
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "森远采购员",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

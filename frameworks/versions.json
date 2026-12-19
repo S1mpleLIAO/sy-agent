@@ -1,0 +1,4 @@
+{
+  "frappe": {"repo":"frappe/frappe","version":"16.66.0","revision":"e3c5247fffaa20697c84d6acbda7e3d493c01d21","sha256":"c1b20d4d20329fcaa6eb151991b4ee952a0542dc51ceed7d674c2576aa8bd725"},
+  "knowwork": {"repo":"knowflow-ai/KnowWork","version":"0.1.9","revision":"d08a4f91a9463d209fe786605b2bff55b5b23f5c","sha256":"5b8a32603e8fab7df78d8115a53124da7dd15894e9a29207f7617cabf14849f6"}
+}

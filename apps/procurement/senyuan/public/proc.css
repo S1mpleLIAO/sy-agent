@@ -1,0 +1,16 @@
+.sa-card,.sa-plan{padding:14px;border:1px solid #dce6f3;border-radius:10px;display:grid;gap:9px;min-width:0}
+.sa-plan:not([open]){display:block}
+.sa-plan summary{cursor:pointer;color:#204c90}
+.sa-card .small{margin:0;overflow-wrap:anywhere}
+.sa-card .notice{padding:9px 12px;display:block}
+.sa-card .actions{margin:5px 0}
+.sa-part{display:flex;align-items:center;gap:8px;margin:7px 0}
+.sa-v{flex:2}.sa-q{width:130px}.sa-reason{width:260px}
+.sa-card [hidden]{display:none!important}
+.sa-card .sa-balance{font-size:13px;color:#1f6e66}
+.sa-card .sa-opt{background:#f0f6ff;color:#2058ac;font-size:12px;white-space:normal;min-height:34px;height:auto}
+.sa-new{min-width:0}.sa-diff label{font-size:13px}
+#sy-chat .sy-note{background:#eef7ff;color:#295584}
+#dlg .sa-plan .sc{max-height:290px}
+#dlg .sa-plan details{overflow-wrap:anywhere}
+#dlg .sa-action{max-width:100%}

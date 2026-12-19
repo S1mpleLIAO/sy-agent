@@ -1,0 +1,14 @@
+{
+  "schedule_enabled": false,
+  "failure_hook": "",
+  "remote": {
+    "enabled": false,
+    "host": "",
+    "port": 22,
+    "user": "",
+    "directory": "",
+    "identity_file": "",
+    "known_hosts_file": "",
+    "encryption_recipient": ""
+  }
+}

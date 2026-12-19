@@ -1,0 +1,9 @@
+name: sy-agent
+include:
+  - path: ./runtime/frappe/compose.yaml
+  - path:
+      - ./runtime/knowwork/src/deploy/docker-compose.yml
+      - ./runtime/knowwork/src/deploy/sy-proxy.yml
+      - ./docker/knowwork/group.yaml
+      - ./runtime/knowwork/src/deploy/sy-images.yml
+    env_file: ./runtime/knowwork/src/deploy/.env

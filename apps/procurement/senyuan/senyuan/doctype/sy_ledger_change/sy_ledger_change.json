@@ -1,0 +1,94 @@
+{
+ "doctype": "DocType",
+ "name": "SY Ledger Change",
+ "module": "Senyuan",
+ "engine": "InnoDB",
+ "creation": "2026-12-17 08:00:00",
+ "modified": "2026-12-17 20:18:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "istable": 0,
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "ledger",
+  "operator_id",
+  "action_type",
+  "field_label",
+  "before_value",
+  "after_value",
+  "reason",
+  "event_id"
+ ],
+ "fields": [
+  {
+   "fieldname": "ledger",
+   "label": "台账编号",
+   "fieldtype": "Link",
+   "options": "SY Ledger",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "operator_id",
+   "label": "操作账号",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "action_type",
+   "label": "操作方式",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "field_label",
+   "label": "修改字段",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "before_value",
+   "label": "修改前",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "after_value",
+   "label": "修改后",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "reason",
+   "label": "备注或原因",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "event_id",
+   "label": "操作批次",
+   "fieldtype": "Data",
+   "search_index": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "森远采购员",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

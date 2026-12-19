@@ -1,0 +1,13 @@
+{
+  "project": "https://github.com/knowflow-ai/KnowWork",
+  "version": "v0.1.9",
+  "commit": "d08a4f91a9463d209fe786605b2bff55b5b23f5c",
+  "archive_sha256": "5b8a32603e8fab7df78d8115a53124da7dd15894e9a29207f7617cabf14849f6",
+  "base_files": {
+    "server/src/knowwork_server/attachments/types.py": "9949153815e7b8e4c964f98cf8bd40695310080d729e3fd031740f214e5fadea",
+    "web/src/features/chat/components/MessageList.tsx": "04827fde1ad0bde6e3450b86f4100df70cdcbe8a17cb68defbb7d64a2303e0b3"
+  },
+  "shared": {
+    "web/sy/src/plan-batch.js": "apps/procurement/senyuan/public/plan-batch.js"
+  }
+}

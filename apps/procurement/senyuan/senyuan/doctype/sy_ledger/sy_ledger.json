@@ -1,0 +1,339 @@
+{
+ "doctype": "DocType",
+ "name": "SY Ledger",
+ "module": "Senyuan",
+ "engine": "InnoDB",
+ "creation": "2026-12-17 08:00:00",
+ "modified": "2026-12-18 15:50:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "istable": 0,
+ "autoname": "format:TZ-{######}",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "plan",
+  "source_line",
+  "line_number",
+  "plan_date",
+  "origin_label",
+  "item_title",
+  "specification",
+  "product_code",
+  "request_qty",
+  "unit_label",
+  "planned_date",
+  "plan_note",
+  "material_type",
+  "purchased_qty",
+  "purchase_unit",
+  "unit_price",
+  "price_entered",
+  "expected_date",
+  "supplier",
+  "contract",
+  "office_note",
+  "order_state",
+  "arrival_state",
+  "payment_state",
+  "invoice_state",
+  "ordered_on",
+  "received_on",
+  "remarks",
+  "change_log",
+  "record_source",
+  "ledger_status",
+  "archive_ref",
+  "legacy_contract",
+  "approved_by",
+  "approved_at",
+  "archive_method",
+  "archive_basis",
+  "prior_status",
+  "archived_at",
+  "archived_by",
+  "sy_parent_line",
+  "sy_waived",
+  "sy_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "plan",
+   "label": "计划编号",
+   "fieldtype": "Link",
+   "options": "SY Plan",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source_line",
+   "label": "计划明细标识",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "line_number",
+   "label": "原序号",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "plan_date",
+   "label": "计划日期",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "origin_label",
+   "label": "出处",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "item_title",
+   "label": "品名",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "specification",
+   "label": "规格或材质",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "product_code",
+   "label": "产品编码",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "request_qty",
+   "label": "需求数量",
+   "fieldtype": "Float",
+   "precision": "6"
+  },
+  {
+   "fieldname": "unit_label",
+   "label": "单位",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "planned_date",
+   "label": "计划供货时间",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "plan_note",
+   "label": "计划备注",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "material_type",
+   "label": "物料类别",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "purchased_qty",
+   "label": "采购数量",
+   "fieldtype": "Float",
+   "precision": "6"
+  },
+  {
+   "fieldname": "purchase_unit",
+   "label": "采购单位",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "unit_price",
+   "label": "单价",
+   "fieldtype": "Currency",
+   "precision": "6"
+  },
+  {
+   "fieldname": "price_entered",
+   "label": "单价已填写",
+   "fieldtype": "Check"
+  },
+  {
+   "fieldname": "expected_date",
+   "label": "预计供货时间",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "supplier",
+   "label": "供应商",
+   "fieldtype": "Link",
+   "options": "SY Supplier"
+  },
+  {
+   "fieldname": "contract",
+   "label": "合同号",
+   "fieldtype": "Link",
+   "options": "SY Contract"
+  },
+  {
+   "fieldname": "office_note",
+   "label": "原表 0A",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "order_state",
+   "label": "下单情况",
+   "fieldtype": "Select",
+   "options": "未下单\n部分下单\n已下单\n已取消\n待确认",
+   "reqd": 1
+  },
+  {
+   "fieldname": "arrival_state",
+   "label": "到货情况",
+   "fieldtype": "Select",
+   "options": "待确认\n未到货\n部分到货\n已到货",
+   "reqd": 1
+  },
+  {
+   "fieldname": "payment_state",
+   "label": "付款情况",
+   "fieldtype": "Select",
+   "options": "待确认\n未付款\n部分付款\n已付款",
+   "reqd": 1
+  },
+  {
+   "fieldname": "invoice_state",
+   "label": "发票情况",
+   "fieldtype": "Select",
+   "options": "待确认\n未结\n部分已结\n已结",
+   "reqd": 1
+  },
+  {
+   "fieldname": "ordered_on",
+   "label": "下单日期",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "received_on",
+   "label": "到货登记日",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "remarks",
+   "label": "补充说明",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "change_log",
+   "label": "修改记录",
+   "fieldtype": "Long Text",
+   "hidden": 1
+  },
+  {
+   "fieldname": "record_source",
+   "label": "数据来源",
+   "fieldtype": "Select",
+   "options": "Excel 导入\n计划生成\n手动新增",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ledger_status",
+   "label": "台账状态",
+   "fieldtype": "Select",
+   "options": "待确认\n进行中\n待审核\n已归档\n已取消",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "archive_ref",
+   "label": "原始记录",
+   "fieldtype": "Link",
+   "options": "SY Archive",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "legacy_contract",
+   "label": "原合同号",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "label": "归档审核人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_at",
+   "label": "归档审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archive_method",
+   "label": "归档方式",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archive_basis",
+   "label": "归档依据",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "prior_status",
+   "label": "归档前状态",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archived_at",
+   "label": "归档时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archived_by",
+   "label": "归档操作账号",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sy_parent_line",
+   "label": "分配来源行",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "sy_waived",
+   "label": "免采数量",
+   "fieldtype": "Float",
+   "hidden": 1,
+   "read_only": 1,
+   "precision": "6"
+  },
+  {
+   "fieldname": "sy_reason",
+   "label": "分配原因",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "森远采购员",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

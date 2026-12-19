@@ -1,0 +1,104 @@
+{
+ "doctype": "DocType",
+ "name": "SY Plan",
+ "module": "Senyuan",
+ "engine": "InnoDB",
+ "creation": "2026-12-17 08:00:00",
+ "modified": "2026-12-18 15:50:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "istable": 0,
+ "autoname": "field:plan_no",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "plan_no",
+  "plan_date",
+  "origin_label",
+  "original_name",
+  "original_file",
+  "sheet_list",
+  "check_note",
+  "filename_no",
+  "items",
+  "sy_import"
+ ],
+ "fields": [
+  {
+   "fieldname": "plan_no",
+   "label": "计划编号",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "plan_date",
+   "label": "计划日期",
+   "fieldtype": "Date",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "origin_label",
+   "label": "出处",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "original_name",
+   "label": "原始文件名",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "original_file",
+   "label": "原始文件",
+   "fieldtype": "Attach"
+  },
+  {
+   "fieldname": "sheet_list",
+   "label": "工作表清单",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "check_note",
+   "label": "核对提示",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "filename_no",
+   "label": "文件名编号",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "items",
+   "label": "计划明细",
+   "fieldtype": "Table",
+   "options": "SY Plan Item"
+  },
+  {
+   "fieldname": "sy_import",
+   "label": "导入版本与待处理行",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "森远采购员",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

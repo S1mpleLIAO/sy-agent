@@ -1,0 +1,28 @@
+#sy-chat[hidden],#sy-guide[hidden],#sy-fail[hidden]{display:none!important}
+#sy-chat{position:fixed;z-index:17;inset:0 0 0 auto;background:#fff;width:min(468px,100vw);display:flex;flex-direction:column;border-left:1px solid #dae3f0;box-shadow:-6px 0 22px #152e5810;min-width:0}
+body.sy-page #sy-chat{width:auto;left:var(--side);border:0;box-shadow:none;background:#f4f7fb}
+body.sy-page{overflow:hidden}
+body.sy-page main{visibility:hidden}
+#sy-chat .sy-actions{display:flex;align-items:center;justify-content:space-between;background:white;gap:6px;padding:0 15px;border-bottom:1px solid #e4ebf4;height:60px;flex:none}
+.sy-actions .sy-left,.sy-actions .sy-right{display:flex;align-items:center;gap:7px}
+.sy-left strong{color:#192f52;font-size:15px}
+.sy-left .i{color:#2463ec}
+.sy-actions button{font-size:13px;padding:0 10px;height:32px}
+#sy-chat .sy-box{margin:0;background:#fff;overflow:hidden;display:flex;flex-direction:column;flex:1}
+body.sy-page .sy-box{margin:16px auto!important;width:min(1320px,calc(100% - 36px));border:1px solid #dee6f0;border-radius:14px}
+#sy-chat iframe{width:100%;flex:1;border:0;min-height:0}
+#sy-chat .sy-note{padding:9px 16px;background:#fff8e9;font-size:12px;color:#835912;line-height:1.65;border-bottom:1px solid #f0e5c8}
+#sy-fail{padding:22px;color:#9c4223}
+#sy-guide{border:1px solid var(--line);border-radius:16px;width:min(580px,92vw);padding:24px;color:var(--ink)}
+#sy-guide::backdrop{background:#10244144}
+#sy-guide div{display:flex;align-items:center;gap:10px;justify-content:space-between}
+#sy-guide p{margin:12px 0;font-size:13px}
+#sy-guide a{color:#1857be;text-decoration:none}
+#sy-guide code{display:block;user-select:all;overflow-wrap:anywhere;white-space:pre-wrap;background:#f4f7fb;border-radius:8px;padding:12px;margin:12px 0;font-size:12px}
+#sy-launch{color:var(--blue);border-color:#d0e0ff;background:#f1f6ff}
+body.sy-page nav button.on:not(#sy-menu){color:#c4d1e7;background:none;box-shadow:none}
+#sy-view-menu{display:none}
+body.sy-page #sy-view-menu{display:inline-flex}
+@media(min-width:1280px){body.sy-dock main{margin-right:468px}body.sy-dock .bar .date{display:none}}
+@media(max-width:1060px){body.sy-page #sy-chat{left:0}#sy-launch span{display:none}#sy-launch{width:32px;padding:0}}
+@media(max-width:640px){body.sy-page .sy-box{margin:0!important;width:100%;border-radius:0;border:none}#sy-chat .sy-actions{padding:0 9px;height:51px}.sy-actions button{padding:0 7px;font-size:12px}.sy-left strong{font-size:14px}.sy-actions .sy-left{gap:2px}.sy-actions .sy-right{gap:4px}#sy-launch{flex:none}#bar .flex{gap:5px}#bar .sep{display:none}}

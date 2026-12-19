@@ -1,0 +1,361 @@
+import { useRef, useState, useEffect } from 'react';
+import type { AttachmentChip } from '@knowwork/web/api/attachments';
+import { useEmbedMode } from '@knowwork/web/features/embed/embedMode';
+import { QuestionCard } from '@knowwork/web/features/chat/components/QuestionCard';
+import './ProcurementCard.css';
+
+import type { Props, Offer, Receipt, Plan, Match, Api } from './procurementTypes';
+import { call } from './procurementBridge';
+import { ReceiptRow } from './OrderLine';
+import { ImportReview } from './ImportReview';
+import { LedgerReview } from './LedgerReview';
+import { group, applyPicks, type Group } from './ledgerDraft';
+
+type Step = 'idle' | 'files' | 'import' | 'planList' | 'review' | 'done';
+export function ProcurementCard(p: Props) {
+  const mode = useEmbedMode();
+  if (mode.inspect || !mode.attachments || !p.id || window.parent === window) return null;
+  return <Flow key={p.id} {...p} id={p.id} />;
+}
+function Flow({ id, attachments, refCode, busy, latest, recentCount, turn }: Props & { id: string }) {
+  const [step, stepTo] = useState<Step>('idle');
+  const [error, err] = useState(''),
+    [work, working] = useState(''),
+    [notice, tell] = useState('');
+  const [plans, setPlans] = useState<{ name: string; plan_date: string; origin_label: string }[]>([]);
+
+  const [receipts, log] = useState<Receipt[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [selectedFiles, pickFiles] = useState<AttachmentChip[]>([]);
+  const [loaded, ready] = useState(false);
+  const [filter, filterBy] = useState('');
+  const [fileSeq, renew] = useState(1);
+  const box = useRef<HTMLElement>(null),
+    lock = useRef(false),
+    seen = useRef('');
+  const api: Api = (action, data) => call(id, action, data);
+  const files = attachments.filter((x) => /\.xlsx$/i.test(x.name));
+  const refresh = () =>
+    api<Receipt[]>('receipts')
+      .then((rows) => {
+        if (Array.isArray(rows)) log(rows);
+      })
+      .catch(() => {});
+  useEffect(() => {
+    void refresh().finally(() => ready(true));
+  }, [id]);
+
+  function move(s: Step) {
+    err('');
+    stepTo(s);
+    requestAnimationFrame(() => box.current?.scrollIntoView({ block: 'nearest' }));
+  }
+  async function run(label: string, fn: () => Promise<void>) {
+    if (lock.current) return false;
+    lock.current = true;
+    working(label);
+    err('');
+    try {
+      await fn();
+      return true;
+    } catch (e) {
+      err(e instanceof Error ? e.message : '操作失败，请重试');
+      return false;
+    } finally {
+      lock.current = false;
+      working('');
+    }
+  }
+
+  function idle() {
+    setGroups([]);
+    pickFiles([]);
+    tell('');
+    move('idle');
+  }
+  function startBatch(picks: AttachmentChip[]) {
+    if (!picks.length || picks.length > 10) {
+      err('每次请选择 1 至 10 份采购计划');
+      return;
+    }
+    pickFiles(picks);
+    tell('');
+    move('import');
+  }
+  async function listPlans() {
+    const x = await api<typeof plans>('plans');
+    setPlans(x);
+    filterBy('');
+    tell('');
+    move('planList');
+  }
+
+  async function loadPlans(names: string[], offer?: Offer) {
+    if (!names.length || names.length > 10) throw Error('请选择 1 至 10 份计划');
+    const result: Group[] = [];
+    for (const no of names) {
+      const plan = await api<Plan>('plan', { no });
+      const filter = new Set(offer?.numbers?.map(String) || []);
+      const selected = plan.lines
+        .filter((l) => Number(l.remaining) > 0 && (!filter.size || filter.has(String(l.n))))
+        .map((l) => String(l.n));
+      if (filter.size && filter.size !== selected.length)
+        throw Error('指定行有已完成或不存在的需求，请核对计划行号');
+      const match = selected.length
+        ? await api<Match>('matches', { no: plan.no, rev: plan.rev, numbers: selected.map(Number) })
+        : { matches: [], suppliers: [], fields: [] };
+      const draft = group(plan, match, selected);
+      result.push(offer?.picks?.length ? applyPicks(draft, offer.picks, tell) : draft);
+    }
+    setGroups(result);
+    move('review');
+  }
+  const loadPlan = (no: string) => loadPlans([no]);
+  function go(names: string[]) {
+    void run('正在匹配供应商并核对相似台账', () => loadPlans(names));
+  }
+
+  // Only ApprovalCard calls issue. Neither assistant text nor a preview commits.
+  async function submit(ticket: string) {
+    await run('正在提交，请勿重复操作', async () => {
+      const r = await api<Receipt>('approve', { ticket, turn });
+      log((old) => [...old, r].slice(-12));
+      pickFiles([]);
+      setGroups([]);
+      tell('');
+      move('done');
+      if (r.kind === 'import' || r.kind === 'batch_import') {
+        working('计划已保存，正在匹配供应商');
+        await loadPlans(r.plans || [r.plan]);
+      }
+    });
+  }
+  const last = files.at(-1);
+  const signal = refCode || (latest && last ? 'file:' + (last.path || last.name) + ':' + files.length : '');
+  useEffect(() => {
+    if (!loaded || busy || work || !signal || seen.current === signal) return;
+    seen.current = signal;
+    if (turn && receipts.at(-1)?.turn === turn) {
+      if (step === 'idle') move('done');
+      return;
+    }
+    void run('正在读取采购任务', async () => {
+      const a = refCode ? await api<Offer>('offer', { ref: refCode }) : {};
+      if (
+        step === 'review' &&
+        a.kind === 'generate' &&
+        a.picks?.length &&
+        groups.some((g) => g.plan.no === a.no)
+      ) {
+        setGroups(groups.map((g) => (g.plan.no === a.no ? applyPicks(g, a.picks!, tell) : g)));
+        return;
+      }
+      if (!['idle', 'done'].includes(step)) {
+        if (a.kind === 'generate') tell('请先完成或取消当前核对。');
+        return;
+      }
+      tell('');
+      if (a.kind === 'generate') {
+        if (a.no) await loadPlans([a.no], a);
+        else await listPlans();
+        return;
+      }
+      if (a.kind === 'import' || (latest && last)) {
+        if (!files.length) {
+          tell('请在输入框选择采购计划 Excel 原件并发送。');
+          return;
+        }
+        if (latest && recentCount && recentCount <= 10 && recentCount <= files.length) {
+          startBatch(files.slice(-recentCount));
+          return;
+        }
+        if (files.length > 1) {
+          renew((n) => n + 1);
+          move('files');
+          return;
+        }
+        if (last) startBatch([last]);
+      }
+    });
+  }, [signal, busy, work, loaded, recentCount]);
+  const fileOptions = files.map((x, i) => ({
+    label: i + 1 + ' · ' + x.name,
+    description: '第 ' + (i + 1) + ' 份附件',
+  }));
+  const pickedFiles = () => {
+    renew((n) => n + 1);
+    move('files');
+  };
+  const remind = () => void run('正在读取可用计划', listPlans);
+
+  const receipt = receipts.at(-1);
+  const activePlan =
+    step === 'done' && !receipt?.plans
+      ? receipt?.plan
+      : step === 'review' && groups.length === 1
+        ? groups[0]?.plan.no
+        : undefined;
+  const message =
+    step === 'review'
+      ? '正在核对台账分配'
+      : receipt?.kind === 'generate'
+        ? '已完成本批生成 · 新增 ' +
+          (receipt.ids.length - receipt.links) +
+          ' 条，关联 ' +
+          receipt.links +
+          ' 条'
+        : '已导入计划';
+  useEffect(() => {
+    const context =
+      activePlan && /^[\w.\u4e00-\u9fa5-]{1,80}$/.test(activePlan)
+        ? {
+            key: id + activePlan + message + (receipt?.time || ''),
+            label: activePlan + ' · ' + message,
+            text: '【当前计划 ' + activePlan + '，' + message + '】',
+          }
+        : undefined;
+    window.dispatchEvent(new CustomEvent('sy:plan-context', { detail: { id, context } }));
+  }, [activePlan, id, message, receipt?.time]);
+
+  const first = step === 'files' || step === 'import';
+  const active = step !== 'done' && step !== 'idle';
+  return (
+    <section ref={box} className="syd syd-task" aria-label="采购确认" aria-busy={!!work}>
+      {active && (
+        <div className="syd-spread syd-title">
+          <b>
+            <span className="syd-index">{first ? '1' : '2'} / 2</span>
+            {first ? '核对采购计划' : '核对供应商与台账'}
+          </b>
+          <button disabled={!!work} onClick={idle}>
+            {first ? '取消本次操作' : '结束本次核对'}
+          </button>
+        </div>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {work && <p role="status">{work}…</p>}
+      <fieldset disabled={!!work}>
+        {step === 'idle' && (
+          <div className="syd-actions">
+            {files.length > 0 && <button onClick={pickedFiles}>从会话附件导入计划</button>}
+            <button onClick={remind}>按已有计划生成台账</button>
+          </div>
+        )}
+        {step === 'done' && receipt && !work && (
+          <>
+            <ReceiptRow r={receipt} />
+            {receipt.kind !== 'generate' && (
+              <button className="syd-primary" onClick={() => go(receipt.plans || [receipt.plan])}>
+                继续匹配供应商
+              </button>
+            )}
+            <details>
+              <summary>其他操作</summary>
+              <div className="syd-actions">
+                {(receipt.plans || [receipt.plan]).map((no) => (
+                  <button key={no} onClick={() => go([no])}>
+                    查看 {no} 剩余明细
+                  </button>
+                ))}
+                {files.length > 0 && <button onClick={pickedFiles}>从会话附件导入计划</button>}
+                <button onClick={remind}>按已有计划生成台账</button>
+              </div>
+            </details>
+          </>
+        )}
+        {step === 'files' && files.length > 1 && files.length <= 10 && (
+          <div className="syd-actions">
+            <button onClick={() => startBatch(files)}>全部核对（{files.length} 份）</button>
+          </div>
+        )}
+        {step === 'files' && (
+          <QuestionCard
+            key={fileSeq}
+            question={{
+              id: 'sy-files',
+              status: 'pending',
+              continued: false,
+              questions: [
+                {
+                  id: 'file',
+                  question: '请选择要导入的计划原件（最多 10 份）',
+                  options: fileOptions,
+                  multiSelect: true,
+                },
+              ],
+            }}
+            onAnswer={async (replies) => {
+              const selectedFiles = files.filter((_, i) =>
+                replies[0]?.selected.includes(fileOptions[i]!.label),
+              );
+              if (selectedFiles.length > 1) {
+                startBatch(selectedFiles);
+                return selectedFiles.length <= 10;
+              }
+              const f = selectedFiles[0];
+              if (!f) {
+                err('请从附件中选择计划原件');
+                return false;
+              }
+              startBatch([f]);
+              return true;
+            }}
+          />
+        )}
+        {step === 'planList' && (
+          <>
+            <input
+              aria-label="检索已有计划"
+              placeholder="查询计划编号、日期或出处"
+              value={filter}
+              onChange={(e) => filterBy(e.target.value)}
+            />
+            <div className="syd-scroll">
+              {plans
+                .filter((p) =>
+                  [p.name, p.plan_date, p.origin_label]
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(filter.toLowerCase()),
+                )
+                .map((p) => (
+                  <div key={p.name} className="syd-spread">
+                    <b>
+                      {p.name}　{p.plan_date} {p.origin_label}
+                    </b>
+                    <button onClick={() => void run('读取计划明细', () => loadPlan(p.name))}>选择计划</button>
+                  </div>
+                ))}
+            </div>
+          </>
+        )}
+
+        {step === 'import' && (
+          <ImportReview id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />
+        )}
+        {step === 'review' && (
+          <LedgerReview
+            groups={groups}
+            setGroups={setGroups}
+            api={api}
+            submit={submit}
+            refresh={() => go(groups.map((g) => g.plan.no))}
+          />
+        )}
+      </fieldset>
+      {error && (
+        <div role="alert" className="syd-warn">
+          {error} <button onClick={() => void refresh()}>查询回执</button>
+        </div>
+      )}
+      {receipts.length > 0 && (
+        <details className="syd-history">
+          <summary>本对话的近期回执 · {receipts.length} 笔</summary>
+          {receipts.map((r, i) => (
+            <ReceiptRow key={i} r={r} />
+          ))}
+        </details>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,4 @@
+{"extends":"./tsconfig.app.json","include":["src","sy/src"],"compilerOptions":{
+"paths":{"@knowwork/web/*":["./src/*"],"@knowwork/extensions":["./sy/src/index.ts"]},
+"tsBuildInfoFile":"./node_modules/.tmp/tsconfig.sy.tsbuildinfo"
+}}

@@ -1,0 +1,119 @@
+name: sy-frappe
+x-base: &base
+  restart: unless-stopped
+  pull_policy: never
+  logging:
+    options:
+      max-size: "12m"
+      max-file: "3"
+
+services:
+  db:
+    <<: *base
+    image: m.daocloud.io/docker.io/library/mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+    command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci, --skip-character-set-client-handshake, --innodb-snapshot-isolation=OFF]
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/db_root
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - ./state/db:/var/lib/mysql
+      - ./secrets/db_root:/run/secrets/db_root:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 6s
+      timeout: 4s
+      retries: 20
+  redis-cache:
+    <<: *base
+    image: &redis m.daocloud.io/docker.io/library/redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server","--save","","--maxmemory","256mb","--maxmemory-policy","allkeys-lru"]
+    tmpfs: [/data]
+    healthcheck: &ping
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 8
+  redis-queue:
+    <<: *base
+    image: *redis
+    command: ["redis-server","--appendonly","yes"]
+    volumes:
+      - ./state/queue:/data
+    healthcheck: *ping
+
+  backend: &app
+    <<: *base
+    image: m.daocloud.io/docker.io/frappe/erpnext:v16.64.0@sha256:47efea29269e6f1fc33404f567dfc34745be152fbe2d9b69ad5f67585754de69
+    volumes: &mounts
+      - ./state/sites:/home/frappe/frappe-bench/sites
+      - ./state/logs:/home/frappe/frappe-bench/logs
+      # @frappe-apps
+    depends_on:
+      db: {condition: service_healthy}
+      redis-cache: {condition: service_healthy}
+      redis-queue: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/home/frappe/frappe-bench/env/bin/python", "-c", "import http.client as h;c=h.HTTPConnection('127.0.0.1',8000,timeout=6);c.request('GET','/api/method/ping',headers={'Host':'procurement.localhost','X-Frappe-Site-Name':'procurement.localhost'});r=c.getresponse();assert r.status==200 and b'pong' in r.read()"]
+      start_period: 50s
+      interval: 30s
+      timeout: 10s
+      retries: 4
+  websocket:
+    <<: *app
+    command: [node, /home/frappe/frappe-bench/apps/frappe/socketio.js]
+    environment:
+      BACKEND: backend:8000
+    healthcheck:
+      test: ["CMD","node","-e","require('net').connect(9000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 20s
+      start_period: 30s
+  queue-short:
+    <<: *app
+    healthcheck: {disable: true}
+    command: [bench, worker, --queue, "short,default"]
+  queue-long:
+    <<: *app
+    healthcheck: {disable: true}
+    command: [bench, worker, --queue, "long,default,short"]
+  scheduler:
+    <<: *app
+    healthcheck: {disable: true}
+    command: [bench, schedule]
+  frontend:
+    <<: *app
+    networks:
+      default: {}
+      sy-login:
+        aliases: [sy-frappe-auth]
+    command: [nginx-entrypoint.sh]
+    stop_signal: SIGQUIT
+    ports: ["192.0.2.10:18384:8080"]
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      FRAPPE_SITE_NAME_HEADER: procurement.localhost
+      CLIENT_MAX_BODY_SIZE: 50m
+      PROXY_READ_TIMEOUT: "120"
+      UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
+    volumes:
+      - ./state/sites:/home/frappe/frappe-bench/sites
+      - ./state/logs:/home/frappe/frappe-bench/logs
+      # @frappe-apps
+      - ../sso/auth.key:/etc/nginx/sy-auth.key:ro
+      - ../sso/auth.crt:/etc/nginx/sy-auth.crt:ro
+      - ./access.conf:/etc/nginx/conf.d/00-access.conf:ro
+      - ./routing/frappe.conf.template:/templates/nginx/frappe.conf.template:ro
+    depends_on:
+      backend: {condition: service_healthy}
+      websocket: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","/home/frappe/frappe-bench/env/bin/python","-c","import urllib.request as u;assert b'pong' in u.urlopen('http://127.0.0.1:8080/api/method/ping',timeout=6).read()"]
+      interval: 30s
+      start_period: 25s
+      timeout: 10s
+
+
+networks:
+  sy-login:
+    external: true
+    name: sy-login

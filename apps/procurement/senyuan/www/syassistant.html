@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><head><meta name="sy-knowwork" content="{{ sy_origin | e }}"><meta name="sy-upload" content="{{ sy_upload | e }}"><meta name="csrf" content="{{ csrf_token }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>森远采购助手 · 验证版</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1a3053;background:#f3f6fb;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}header,main{width:min(1120px,96%);margin:auto}header{display:flex;align-items:center;gap:14px;height:72px;padding:0 8px}h1{margin:0;font-size:19px}span{font-size:12px;color:#1855c8;background:#e1ebff;border-radius:6px;padding:2px 8px}a{margin-left:auto;color:#1755c5;text-decoration:none}main{background:white;border:1px solid #dce4f1;border-radius:14px;overflow:hidden;box-shadow:0 3px 14px #20376a08}aside{font-size:13px;padding:11px 20px;background:#fff9eb;border-bottom:1px solid #f5e8c5;color:#795621}iframe{display:block;border:0;width:100%;height:calc(100dvh - 146px);min-height:350px}#err{padding:18px;color:#9b2323}
+</style></head><body><header><h1>森远采购助手</h1><span>验证版</span><a href="/procurement#ledger">返回采购台账</a></header><main>
+<aside>对话、附件和工具结果可能由 DeepSeek 官方服务处理，请仅上传获准处理的资料。</aside><div hidden id="err">登录验证失败，请刷新页面或重新登录。</div><div id="sy-chat"><div id="frame" class="sy-box"></div></div></main>
+<script>
+const target=document.querySelector('meta[name=sy-knowwork]').content,frame=document.createElement('iframe')
+frame.title='森远采购助手'
+window.addEventListener('message',async event=>{
+ if(event.origin!==target||event.source!==frame.contentWindow)return
+ if(event.data?.type==='knowwork:close'){location.assign('/procurement#ledger');return}
+ if(event.data?.type!=='knowwork:token-request')return
+ try{
+ const r=await fetch('/api/method/senyuan.www.syassistant.login_ticket',{method:'POST',headers:{'Accept':'application/json','X-Frappe-CSRF-Token':'{{ csrf_token }}'},cache:'no-store'})
+ const reply=await r.json()
+ if(!r.ok||typeof reply.message!=='string')throw Error()
+ frame.contentWindow.postMessage({type:'knowwork:token',token:reply.message},target)
+ }catch{document.querySelector('#err').hidden=false;frame.remove()}
+})
+frame.src=target+'/embed/{{ web_key | e }}?sy=1'
+document.querySelector('#frame').append(frame)
+</script><script src="/assets/senyuan/dialog-1218.js?v=2"></script></body></html>

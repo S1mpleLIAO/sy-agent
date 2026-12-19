@@ -1,0 +1,320 @@
+.syd {
+  color: var(--color-text, #1c3350);
+  background: var(--color-surface, #fff);
+  border: 1px solid #d9e3f1;
+  border-radius: 15px;
+  padding: 14px 16px;
+  margin: 14px 0;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  box-shadow: 0 3px 10px #173c7010;
+}
+.syd fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.syd p,
+.syd details {
+  margin: 8px 0;
+}
+.syd summary {
+  cursor: pointer;
+}
+.syd-spread,
+.syd-actions,
+.syd label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+.syd label {
+  font-size: 13px;
+}
+.syd-spread {
+  justify-content: space-between;
+}
+.syd button:not(.kw-approval button, .kw-question button),
+.syd :is(input:not([type='checkbox'], [type='radio']), select) {
+  border: 1px solid #cddbed;
+  border-radius: 8px;
+  background: #fff;
+  color: #225597;
+  font: inherit;
+  padding: 6px 10px;
+  margin: 2px;
+  max-width: 100%;
+  min-width: 0;
+}
+.syd button:not(:disabled) {
+  cursor: pointer;
+}
+.syd button:disabled {
+  opacity: 0.55;
+}
+.syd button.syd-primary {
+  background: #185ad2 !important;
+  border-color: #185ad2 !important;
+  color: white !important;
+}
+.syd :is(button, input, select):focus-visible {
+  outline: 2px solid #4e86ea;
+}
+.syd button:hover:not(:disabled) {
+  box-shadow: 0 1px 6px #1e4cac26;
+}
+.syd input[type='number'] {
+  width: 106px;
+}
+.syd input[type='checkbox'],
+.syd input[type='radio'] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  accent-color: #165dda;
+  flex: none;
+}
+.syd .syd-grow {
+  flex: 1 1 190px;
+}
+.syd-line {
+  border-top: 1px solid #dfe6ef;
+  padding: 7px 2px 11px;
+}
+.syd-grid,
+.syd-scroll {
+  max-height: min(45vh, 490px);
+  overflow: auto;
+  margin: 10px 0;
+  overscroll-behavior: contain;
+}
+.syd-grid table {
+  font-size: 13px;
+  width: 100%;
+  text-align: left;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.syd-grid :is(td, th) {
+  white-space: pre-wrap;
+  min-width: 62px;
+  padding: 6px 9px;
+  border-bottom: 1px solid #e1e7f1;
+}
+.syd-grid th {
+  position: sticky;
+  top: 0;
+  background: #f2f6fc;
+  color: #3c5681;
+}
+.syd .syd-warn,
+.syd .syd-receipt {
+  padding: 9px 11px;
+  background: #fff6e5;
+  color: #835006;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.syd .syd-receipt {
+  color: #08624c;
+  background: #eaf8f1;
+}
+.syd small,
+.syd-quiet,
+.syd-history {
+  color: #586c85;
+  font-size: 13px;
+}
+.syd .kw-approval {
+  margin-top: 12px;
+}
+.syd .kw-approval-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 560px) {
+  .syd {
+    padding: 9px;
+  }
+  .syd .syd-grow {
+    flex-basis: 160px;
+  }
+  .syd .syd-scroll {
+    max-height: 38vh;
+  }
+  .syd-grid td {
+    word-break: normal;
+  }
+}
+
+.syd.syd-task {
+  container-type: inline-size;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  box-shadow: none;
+  border-radius: 12px;
+}
+.syd-task > fieldset {
+  padding: 0 16px 12px;
+  min-inline-size: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.syd-task > .syd-title {
+  border-bottom: 1px solid #8599b332;
+  padding: 9px 16px;
+  margin: 0;
+}
+.syd-task > .syd-title b {
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.syd-index {
+  font-size: 12px;
+  color: #2057b7;
+  background: #eaf1ff;
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.syd-task > p,
+.syd-task > .syd-warn {
+  margin: 10px 16px;
+}
+.syd-task .syd-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.syd-metrics span {
+  color: #33705c;
+  font-size: 13px;
+}
+.syd-metrics .syd-attention {
+  color: #975100;
+}
+.syd-task .syd-group,
+.syd-task .syd-file {
+  padding: 6px 0;
+  min-width: 0;
+}
+.syd-file + .syd-file,
+.syd-group + .syd-group {
+  border-top: 1px solid #8599b332;
+}
+.syd-task .syd-form {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  margin-top: 8px;
+}
+.syd-task .syd-form label,
+.syd-task .syd-form input,
+.syd-task .syd-form select {
+  min-width: 0;
+  max-width: 100%;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+}
+.syd-task .syd-review,
+.syd-task .syd-files {
+  max-height: min(48vh, 530px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.syd-task .syd-line {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 2px;
+  margin: 0;
+  border-top: 1px solid #8599b332;
+}
+.syd-task .syd-scope {
+  padding: 8px 0;
+}
+.syd-task .syd-scope label {
+  display: block;
+  padding: 4px 0;
+}
+.syd-task .syd-history {
+  margin: 0;
+  padding: 9px 16px;
+  border-top: 1px solid #8599b332;
+  font-size: 12px;
+}
+.syd-task .kw-approval {
+  background: none;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid #8599b332;
+  border-radius: 0;
+  box-shadow: none;
+}
+.syd-task .kw-approval-foot {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.syd-task .kw-approval-title {
+  font-weight: 500;
+  font-size: 13px;
+}
+.syd-task .syd-inline,
+.syd-task .syd-title > button {
+  border: none;
+  background: none;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.syd-task button:focus-visible,
+.syd-task summary:focus-visible {
+  outline: 2px solid #326adc;
+  outline-offset: 1px;
+}
+.syd-task .syd-grid {
+  max-height: 35vh;
+  overflow: auto;
+  max-width: 100%;
+}
+.syd-task details > summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+@container (max-width: 440px) {
+  .syd-task > fieldset,
+  .syd-task > .syd-title {
+    padding-inline: 10px;
+  }
+  .syd-task .syd-line .syd-spread,
+  .syd-task .syd-title {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .syd-task .kw-approval-foot button {
+    min-height: 40px;
+    flex: 1 1 auto;
+  }
+  .syd-task .syd-files,
+  .syd-task .syd-review {
+    max-height: 46vh;
+  }
+}
