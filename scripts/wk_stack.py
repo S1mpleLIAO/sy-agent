@@ -1,0 +1,104 @@
+"""Use the original compose namespaces so attaching the stack never changes the volumes."""
+from pathlib import Path
+import os, json, subprocess, re
+from urllib.parse import urlsplit
+from instance import ROOT, HOME, save, project, names
+from upstream import source, locks
+
+WK=HOME/'weknora'
+EXT=ROOT/'extensions/weknora'
+BUILD=ROOT/'docker/weknora'
+SERVICES=('app','docreader','frontend')
+WK_GROUP=(*SERVICES,'redis','postgres','wk-procure','wk-skill-gate')
+def command():return ['docker','compose','--project-name',names()[2],'--project-directory',str(WK),
+     '--env-file',str(WK/'.env'),'-f',str(WK/'compose.yaml')]
+
+def run(*args,**kw):
+    subprocess.run(args,check=True,stdin=subprocess.DEVNULL,**kw)
+
+def tags():
+    rev=locks(ROOT)['weknora']['revision'][:12]
+    return {k:f'{project()}/weknora-{k}:source-{rev}' for k in SERVICES}
+
+def build(force=False):
+    spec=locks(ROOT)['weknora']
+    env=dict(os.environ,WK_BUILDER=project()+"/wk-builder:go126",VERSION=spec['version'],REVISION=spec['revision'])
+    src=ROOT/'frameworks/weknora'
+    env['WK_SOURCE']=str(src)
+    todo=[]
+    for key,image in tags().items():
+        label=subprocess.run(['docker','image','inspect','--format','{{index .Config.Labels "org.opencontainers.image.revision"}}',image],capture_output=True,text=True)
+        if force or label.returncode or label.stdout.strip()!=spec['revision']:
+            todo.append(key)
+    if todo or not src.is_dir():
+        source(ROOT,'weknora')
+    link=WK/'upstream'
+    if not link.exists() and not link.is_symlink():
+        link.symlink_to('../../frameworks/weknora',target_is_directory=True)
+    if link.resolve()!=src.resolve():
+        raise ValueError('工作区源码链接与项目不一致')
+    def dockerfile(key,tag,context):
+        run('docker','build','--network=host','--build-arg','https_proxy','--build-arg','http_proxy',
+            '--build-arg','REVISION','-f',BUILD/(key+'.Dockerfile'),'-t',tag,context,env=env)
+    if 'app' in todo:
+        dockerfile('toolchain',env["WK_BUILDER"],BUILD)
+        run('bash',BUILD/'compile.sh',env=env)
+    for key in todo:
+        ctx={'app':WK/'build/out','frontend':src/'frontend','docreader':src}[key]
+        dockerfile(key,tags()[key],ctx)
+
+def origin(url):
+    u=urlsplit(url)
+    if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or not re.fullmatch(r'[a-zA-Z0-9.-]+(:[0-9]+)?',u.netloc) or u.path not in ('','/') or u.query or u.fragment:
+        raise ValueError('请核对服务地址')
+    return u.scheme+'://'+u.netloc
+
+def reconcile():
+    import yaml
+    site=HOME/'frappe/state/sites/procurement.localhost'
+    web=origin(json.loads((site/'private/sy-settings.json').read_text())['frappe'])
+    wk=origin(json.loads((site/'site_config.json').read_text())['sy_weknora_origin'])
+    p=WK/'procurement'
+    for folder in (p,p/'guard',p/'frame'):
+        folder.mkdir(exist_ok=True,parents=True)
+        folder.chmod(0o755)
+    for rel in ('server.py','procurement_tools.py','guard/gate.py','frame/layout.css',
+                'frame/start.js','proxy.template','ops/members.py','ops/member_api.py','roles/procurement/role.json'):
+        body=(EXT/rel).read_text().replace('__FRAPPE_ORIGIN__',web)
+        if rel=='ops/member_api.py':
+            body=body.replace('http://127.0.0.1:18386',wk)
+        if rel=='ops/members.py':
+            body=body.replace('sy-agent-backend-1',project()+'-backend-1').replace('/run/sy-wk-members.token','/run/'+project()+'-wk-members.token')
+        save(p/rel,body,0o644 if not rel.startswith(('ops/','roles/')) else 0o600)
+    for skill in (EXT/'skills').glob('*/SKILL.md'):
+        save(p/skill.relative_to(EXT),skill.read_bytes())
+    cfg=WK/'compose.yaml'
+    data=yaml.safe_load(cfg.read_text())
+    if data.get('name')!=names()[2] or set(data['services'])!=set(WK_GROUP):
+        raise ValueError('WeKnora 运行配置与当前版本不匹配')
+    for key,tag in tags().items():
+        data['services'][key]['image']=tag
+    save(cfg,yaml.safe_dump(data,sort_keys=False,width=420))
+    run(*command(),'config','--quiet')
+
+def require_volumes():
+    for key in ('postgres-data','data-files'):
+        name=names()[2]+'_'+key
+        res=subprocess.run(['docker','volume','inspect',name],capture_output=True)
+        if res.returncode or (json.loads(res.stdout)[0].get('Labels') or {}).get('com.docker.compose.project')!=names()[2]:
+            raise ValueError('缺少本站数据卷或归属不符，请恢复 '+name)
+
+def check_instance():
+    for p in [WK/'compose.yaml',WK/'.env',WK/'admin/proc.env',WK/'procurement/frame/settings.json',
+              HOME/'frappe/compose.yaml',HOME/'frappe/state/sites/procurement.localhost/site_config.json']:
+        if not p.is_file():
+            raise ValueError('缺少站点私有文件，请先恢复站点配置、数据库和文件卷。缺少 '+str(p.relative_to(ROOT)))
+
+def up(force=False):
+    check_instance()
+    build()
+    reconcile()
+    args=['--force-recreate'] if force else []
+    run(*command(),'up','-d','--no-build','--pull','never','--wait','--wait-timeout','250',*args,
+        *(['--no-deps','frontend','app','wk-procure','wk-skill-gate','docreader'] if force else []))
+    run('python3','-B','ops/members.py',cwd=WK/'procurement')

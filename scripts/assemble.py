@@ -1,4 +1,4 @@
-"""离线重建与现有目录同构的源码树。只允许写入全新的输出目录。"""
+"""仅供旧版 KnowWork 离线回退。只允许写入全新的输出目录。"""
 import argparse
 import hashlib
 import ipaddress
@@ -12,7 +12,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 KW = ROOT / 'extensions/knowwork'
 LOCK = json.loads((KW / 'upstream.lock.json').read_text())
-EXAMPLE = json.loads((ROOT / 'config/project.example.json').read_text())
+EXAMPLE = json.loads((KW / 'project.example.json').read_text())
 
 
 def require(ok, explanation):
@@ -51,7 +51,7 @@ def apply(src, name, check=False):
 def config(path):
     from integration import read
     from urllib.parse import urlsplit
-    cfg = read(path or ROOT/'config/project.example.json')
+    cfg = read(path or KW/'project.example.json')
     require(set(cfg)==set(EXAMPLE), '配置字段与样例不一致')
     require(cfg['versions']==EXAMPLE['versions'] and LOCK['version']==cfg['versions']['knowwork'], '请先核对版本锁和部署镜像')
     f, k = (urlsplit(cfg[n]) for n in ('frappe','knowwork'))
@@ -108,7 +108,7 @@ def assemble(archive,output,cfg,source_config):
     for dest,source in LOCK['shared'].items():
         shutil.copyfile(ROOT/source,src/dest)
     target=output/'knowwork/config'
-    render(source_config or ROOT/'config/project.example.json',target)
+    render(source_config or KW/'project.example.json',target)
     # Only deployment templates are rendered. No substitutions in application source.
     newserver=urlsplit(cfg['frappe']).hostname
     replacements={

@@ -12,7 +12,7 @@ def integration():
     if cached is None:
         path = Path(frappe.get_site_path("private", "sy-settings.json"))
         cached = json.loads(path.read_text())
-        for key in ("frappe", "knowwork"):
+        for key in ("frappe", "weknora" if "weknora" in cached else "knowwork"):
             u = urlsplit(cached[key])
             if (
                 u.scheme not in ("http", "https")

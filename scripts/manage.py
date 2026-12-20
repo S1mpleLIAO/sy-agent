@@ -2,7 +2,6 @@
 
 import argparse
 import fcntl
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,15 +10,12 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / "runtime"
-KW = HOME / "knowwork"
 F = HOME / "frappe"
-DEPLOY = KW / "src/deploy"
 APP = ROOT / "apps/procurement/senyuan"
-CACHE = KW / "cache"
-CONFIG = HOME / "config/development.json"
+CACHE = HOME / "tools"
 NODE = os.environ.get("SY_NODE_IMAGE", "m.daocloud.io/docker.io/library/node:24-bookworm")
 from instance import command, project
-FC = KC = command()
+FC = command()
 
 
 def run(*command, capture=False, env=None):
@@ -104,89 +100,11 @@ def reload_frappe(asset):
     )
 
 
-def assemble_web(tmp):
-    from installer import assembly
-    from images import web_assets
-    staged = tmp / "assembly"
-    assembly(staged)
-    web_assets(staged)
-    return staged
-
-
-def same_config(source):
-    # Do not change addresses, credentials, service versions or site settings during code deployment.
-    import yaml
-    from live_config import configs
-
-    image = yaml.safe_load((DEPLOY / "sy-proxy.yml").read_text())["services"]["api"]["image"]
-    fr, kw = configs(source, image, ROOT)
-    checks = [(fr, F / "compose.yaml"), (kw, DEPLOY / "sy-proxy.yml")]
-    for data, file in checks:
-        if yaml.safe_load(data) != yaml.safe_load(file.read_text()):
-            raise SystemExit("部署模板或环境参数有变化，请先核对 " + file.name)
-    for path, file in [
-        ("knowwork/config/targets.json", KW / "config/targets.json"),
-        (
-            "knowwork/config/sy-settings.json",
-            F / "state/sites/procurement.localhost/private/sy-settings.json",
-        ),
-        ("knowwork/src/deploy/sy-default.conf", DEPLOY / "sy-default.conf"),
-        ("knowwork/src/deploy/sy-embed.conf", DEPLOY / "sy-embed.conf"),
-        ("knowwork/src/deploy/docker-compose.yml", DEPLOY / "docker-compose.yml"),
-        ("frappe/access.conf", F / "access.conf"),
-    ]:
-        a, b = (source / path).read_bytes(), file.read_bytes()
-        if not (a == b or (file.suffix == ".json" and json.loads(a) == json.loads(b))):
-            raise SystemExit("配置需单独核对 " + file.name)
-    return image
-
-
-def quiet():
-    running = run(
-        "docker",
-        "exec",
-        project()+"-postgres-1",
-        "psql",
-        "-X",
-        "-U",
-        "postgres",
-        "-d",
-        "knowwork",
-        "-qAtc",
-        "select count(*) from run_summary where ended_at is null and status not in ('completed','failed','cancelled')",
-        capture=True,
-    ).strip()
-    if running != "0":
-        raise SystemExit("仍有智能助手任务正在执行，稍后再切换。")
-
-
-def publish_kw(source, built):
-    from instance import save
-    from installer import IMAGES, up
-    from images import overlay
-    from live_config import configs
-    quiet()
-    spec = DEPLOY / "sy-proxy.yml"
-    override = DEPLOY / "sy-images.yml"
-    previous = {p:p.read_bytes() for p in (spec, override, IMAGES)}
-    try:
-        save(spec,configs(source, built["server"], ROOT)[1])
-        save(override,overlay(built))
-        save(IMAGES,built)
-        up()
-    except BaseException:
-        for path, raw in previous.items():
-            save(path,raw)
-        up()
-        raise
-    print("KnowWork 源码镜像已就绪", built["server"],built["web"])
-
-
 def main():
     parser = argparse.ArgumentParser(prog="./manage", description="森远项目安装、应用管理与部署命令")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status").add_argument("--detail",action="store_true",help="展开容器详情")
-    for action in ("check", "build", "frappe", "knowwork", "all"):
+    for action in ("check", "build", "frappe", "weknora", "all"):
         commands.add_parser(action)
     commands.add_parser("deploy", help="核验并发布当前源码版本")
     commands.add_parser("dev-on", help="启用后台标准 DocType 源码生成")
@@ -214,7 +132,7 @@ def main():
             create.error("恢复安装不能重新指定标题。")
         if not (ROOT / "compose.yaml").is_file() or not (F / "compose.yaml").is_file():
             raise SystemExit("当前目录没有对应的 Frappe 开发站。")
-        with (KW / ".deploy.lock").open("a") as lock:
+        with (HOME / ".deploy.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with tempfile.TemporaryDirectory(dir=HOME, prefix=".frappe-change-") as td:
                 deployment = Deployment(ROOT, FC)
@@ -227,53 +145,22 @@ def main():
         return
     if action == "check":
         return check()
-    if (
-        not (ROOT / "compose.yaml").is_file()
-        or not (DEPLOY / "sy-proxy.yml").is_file()
-        or not (F / "compose.yaml").is_file()
-    ):
-        raise SystemExit("当前目录没有对应的开发站。")
+    import wk_stack as wk
+    wk.check_instance()
     if action == "status":
         from dev_mode import enabled
-
         print("Frappe 开发模式配置", "已开启" if enabled(ROOT) else "已关闭", flush=True)
         lifecycle.summary(FC)
         if args.detail:
-            run(*FC, "ps", "--all")
+            for c in (FC,wk.command()):run(*c, "ps", "--all")
         return
-    with (
-        (KW / ".deploy.lock").open("a") as lock,
-        tempfile.TemporaryDirectory(dir=KW, prefix=".build-") as td,
-    ):
+    with (HOME / ".deploy.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=HOME) as td:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        tmp = Path(td)
         check()
-        if action in ("build","all","knowwork"):
-            from images import warm
-            from dotenv_sy import parse
-            from installer import configure
-            if (ROOT/".env").is_file():
-                configure(parse(ROOT/".env"))
-            warm(ROOT)
-        if action in ("frappe", "all", "build"):
-            asset = workbench(tmp)
-        if action in ("knowwork", "all", "build"):
-            # The site already owns the private proxy value. It is never compiled into browser code.
-            site = F / "state/sites/procurement.localhost/private/sy-settings.json"
-            os.environ["SY_HTTPS_PROXY"] = json.loads(site.read_text()).get("https_proxy", "")
-            source = assemble_web(tmp)
-            same_config(source)
-            from images import server_images, web_image
-            from upstream import locks
-            built = server_images(source)
-            built.update(web=web_image(source), revision=locks(ROOT)["knowwork"]["revision"])
-            if action == "build":
-                print("源码构建通过，未切换运行版本。")
-                return
-            publish_kw(source, built)
-        if action in ("frappe", "all"):
-            reload_frappe(asset)
-            print("已重新加载 Frappe 应用和采购工作台。")
+        if action in ("frappe","all","build"):asset=workbench(Path(td))
+        if action in ("weknora","all","build"):wk.build(True)
+        if action in ("frappe","all"):reload_frappe(asset)
+        if action in ("weknora","all"):wk.up(True)
 
 
 if __name__ == "__main__":

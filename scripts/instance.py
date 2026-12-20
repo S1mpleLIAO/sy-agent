@@ -18,7 +18,7 @@ def project():
 
 def names():
     prefix='sy' if project()=='sy-agent' else project()
-    return prefix+'-frappe_default',prefix+'-login',prefix+'-knowwork'
+    return prefix+'-frappe_default',prefix+'-login',prefix+'-weknora'
 
 def command():
     return ['docker','compose','-p',project(),'-f',str(ROOT/'compose.yaml')]

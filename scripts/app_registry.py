@@ -186,7 +186,17 @@ def live_spec(root, apps, mode=None):
     cfg = read(root / "runtime/config/development.json")
     template = (root / "docker/frappe/compose.yaml.in").read_text()
     spec = render(template, apps).replace("192.0.2.10:18384", urlsplit(cfg["frappe"]).netloc)
-    return with_dev_mounts(live_compose(spec, apps), root, apps, mode)
+    spec=live_compose(spec, apps)
+    if 'weknora' in cfg:
+        # Fresh sites use the internal connector, without the legacy identity proxy.
+        doc=yaml.safe_load(spec)
+        frontend=doc['services']['frontend']
+        doc['networks'].pop('sy-login')
+        frontend['networks'].pop('sy-login')
+        frontend['volumes']=[x.replace('../../docker/frappe/routing/','./routing/')
+                             for x in frontend['volumes'] if not x.startswith('../sso/')]
+        spec=yaml.safe_dump(doc,sort_keys=False,allow_unicode=True)
+    return with_dev_mounts(spec, root, apps, mode)
 
 
 def validate_services(spec, apps, live=False):

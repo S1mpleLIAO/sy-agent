@@ -1,34 +1,6 @@
 {
-  "gateway": {
-    "tag": "crpi-6q638zy09wmnj70w.cn-hangzhou.personal.cr.aliyuncs.com/knowflow-ai/knowwork-gateway:v0.1.9",
-    "digest": "sha256:e518d3a60e2f5fc9f150d8f2a245ce5c39d98343c5600902fb9a930b33e17e3f"
-  },
-  "runtime-host": {
-    "tag": "crpi-6q638zy09wmnj70w.cn-hangzhou.personal.cr.aliyuncs.com/knowflow-ai/knowwork-runtime-host:v0.1.9",
-    "digest": "sha256:a645eda75fd3f1f7ddc71112b10996099f34e56d4b51bd56d9763afce4d59846"
-  },
-  "postgres": {
-    "tag": "crpi-6q638zy09wmnj70w.cn-hangzhou.personal.cr.aliyuncs.com/knowflow-ai/postgres:17.6-alpine",
-    "digest": "sha256:22a673931b2d774a5d522936151901ef21323783d0deff70739f6955aff4ba21"
-  },
-  "rustfs": {
-    "tag": "crpi-6q638zy09wmnj70w.cn-hangzhou.personal.cr.aliyuncs.com/knowflow-ai/rustfs-rustfs:1.0.7",
-    "digest": "sha256:4a1e0a6574f12d47202190f19059dcc1c0514075250f37e4e47da945df36858c"
-  },
-  "redis": {
-    "tag": "crpi-6q638zy09wmnj70w.cn-hangzhou.personal.cr.aliyuncs.com/knowflow-ai/redis:7.4.2-alpine",
-    "digest": "sha256:c1f147c7192542994188fa02f5d7c78d8f6fd0eaea137a9c47f5fb010fd0dc35"
-  },
-  "server": {
-    "tag": "crpi-6q638zy09wmnj70w.cn-hangzhou.personal.cr.aliyuncs.com/knowflow-ai/knowwork-server:v0.1.9",
-    "digest": "sha256:bcee395d0745ebee66988539b8c1546bf429924be5cf1f122c1e243df48c8b11"
-  },
   "node": {
     "tag": "m.daocloud.io/docker.io/library/node:24-bookworm",
     "digest": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624"
-  },
-  "sandbox": {
-    "tag": "crpi-6q638zy09wmnj70w.cn-hangzhou.personal.cr.aliyuncs.com/knowflow-ai/knowwork-sandbox:v0.1.9",
-    "digest": "sha256:fdda97886c55f468347ca119c8201191ce2e2edd6bd182b3137e485bd12724cd"
   }
 }

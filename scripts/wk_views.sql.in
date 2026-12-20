@@ -1,0 +1,21 @@
+BEGIN;
+DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='sy_wk_reader') THEN CREATE ROLE sy_wk_reader LOGIN; END IF; END $$;
+ALTER ROLE sy_wk_reader WITH PASSWORD '{pw}' CONNECTION LIMIT 12;
+ALTER ROLE sy_wk_reader SET default_transaction_read_only=on;
+CREATE SCHEMA IF NOT EXISTS procurement;
+CREATE OR REPLACE VIEW procurement.files WITH (security_barrier=true) AS
+SELECT lower(u.email) email,d.file_name,r.physical_path,d.id,d.session_id,d.created_at
+FROM users u JOIN sessions s ON u.id=s.user_id JOIN temporary_documents d ON s.id=d.session_id AND s.tenant_id=d.tenant_id
+JOIN resource_bindings b ON b.owner_id=d.id AND b.tenant_id=d.tenant_id JOIN resources r ON r.id=b.resource_id AND r.tenant_id=b.tenant_id
+WHERE u.is_active AND u.deleted_at IS NULL AND d.tenant_id=10000 AND d.deleted_at IS NULL AND s.deleted_at IS NULL AND r.deleted_at IS NULL
+AND lower(d.file_name) LIKE '%.xlsx' AND d.created_at > NOW()-interval '45 minutes' AND (d.expires_at>NOW() OR d.expires_at IS NULL);
+CREATE OR REPLACE VIEW procurement.approved WITH (security_barrier=true) AS
+SELECT lower(u.email) email,p.request->>'mcp_tool_name' op,p.request->'args' args,p.session_id,p.status
+FROM users u JOIN agent_prompts p ON ('web_user:'||u.id)=p.user_id AND p.resolved_by=p.user_id
+WHERE u.is_active AND u.deleted_at IS NULL AND p.tenant_id=10000 AND p.request->>'service_id'='{svc}'
+AND p.request->>'mcp_tool_name' IN ('confirm_import','confirm_ledger') AND p.kind='tool_approval'
+AND p.status IN ('answered','executing') AND p.response->>'approved'='true'
+AND p.created_at>NOW()-interval '10 minutes';
+GRANT USAGE ON SCHEMA procurement TO sy_wk_reader;
+GRANT SELECT ON procurement.files,procurement.approved TO sy_wk_reader;
+COMMIT;

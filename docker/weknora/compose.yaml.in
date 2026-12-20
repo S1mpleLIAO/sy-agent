@@ -1,0 +1,220 @@
+name: weknora
+services:
+  postgres:
+    image: m.daocloud.io/docker.io/paradedb/paradedb@sha256:78d65750f0f88a56548526201bcab9910f83b90fe929cdbf979890f3f80b0f95
+    environment:
+    - POSTGRES_USER=${DB_USER}
+    - POSTGRES_PASSWORD=${DB_PASSWORD}
+    - POSTGRES_DB=${DB_NAME}
+    volumes:
+    - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U ${DB_USER} -d ${DB_NAME}
+      interval: 12s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    stop_grace_period: 1m
+    networks:
+    - isolated
+    cpus: 1.5
+    mem_limit: 3g
+    logging:
+      driver: json-file
+      options:
+        max-size: 12m
+        max-file: '3'
+  redis:
+    image: m.daocloud.io/docker.io/library/redis@sha256:c9d92d840fd011c908f040592857c724ae6d877f2aba5c40ad963276507386b2
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    restart: unless-stopped
+    networks:
+    - isolated
+    cpus: 0.5
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 12m
+        max-file: '3'
+    volumes:
+    - redis-data:/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - redis-cli ping | grep -q NOAUTH
+      interval: 25s
+      timeout: 6s
+      retries: 4
+      start_period: 25s
+  docreader:
+    expose:
+    - '50051'
+    volumes:
+    - docreader-tmp:/tmp/docreader
+    environment:
+    - TZ=${TZ:-Asia/Shanghai}
+    - LOG_LEVEL=${LOG_LEVEL:-}
+    - DOCREADER_IMAGE_OUTPUT_DIR=/tmp/docreader
+    - SSRF_WHITELIST=${SSRF_WHITELIST:-}
+    - GRPC_TLS_ENABLED=${GRPC_TLS_ENABLED:-false}
+    - GRPC_AUTH_TOKEN=${GRPC_AUTH_TOKEN:-}
+    - DOCREADER_GRPC_PORT=${DOCREADER_GRPC_PORT:-50051}
+    healthcheck:
+      test:
+      - CMD
+      - grpc_health_probe
+      - -addr=localhost:50051
+      interval: 12s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+    networks:
+    - isolated
+    cpus: 2
+    mem_limit: 4g
+    logging:
+      driver: json-file
+      options:
+        max-size: 12m
+        max-file: '3'
+  app:
+    volumes:
+    - data-files:/data/files
+    - docreader-tmp:/tmp/docreader:ro
+    - ./upstream/config/config.yaml:/app/config/config.yaml:ro
+    - ./admin/run:/run/wkgate:ro
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -f
+      - http://localhost:8080/health
+      interval: 12s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    env_file:
+    - .env
+    environment:
+    - GOMAXPROCS=2
+    - WEKNORA_SANDBOX_DOCKER_ENABLED=true
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      docreader:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+    - isolated
+    cpus: 2
+    mem_limit: 3g
+    logging:
+      driver: json-file
+      options:
+        max-size: 12m
+        max-file: '3'
+  frontend:
+    environment:
+    - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-50}
+    - MAX_SKILL_BUNDLE_SIZE_MB=${MAX_SKILL_BUNDLE_SIZE_MB:-256}
+    - DEFAULT_LOCALE=${DEFAULT_LOCALE:-}
+    - APP_HOST=${APP_HOST:-app}
+    - APP_PORT=${APP_BACKEND_PORT:-8080}
+    - APP_SCHEME=${APP_SCHEME:-http}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+    - isolated
+    cpus: 0.5
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: 12m
+        max-file: '3'
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -qO- http://127.0.0.1/api/v1/auth/config | grep -q registration_mode
+      interval: 25s
+      timeout: 6s
+      retries: 4
+      start_period: 25s
+    volumes:
+    - ./procurement/frame:/opt/sy-frame:ro
+    - ./procurement/proxy.template:/etc/nginx/templates/default.conf.template:ro
+  wk-procure:
+    entrypoint:
+    - env/bin/gunicorn
+    - --chdir
+    - /connector
+    - --bind
+    - 0.0.0.0:9001
+    - --workers
+    - '2'
+    - --threads
+    - '4'
+    - --timeout
+    - '90'
+    - server:app
+    env_file:
+    - ./admin/proc.env
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /tmp:rw,nosuid,size=32m
+    networks:
+    - isolated
+    - business
+    volumes:
+    - ./procurement:/connector:ro
+    - data-files:/data/files:ro
+    cpus: 1
+    mem_limit: 640m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '2'
+  wk-skill-gate:
+    user: 1000:1000
+    entrypoint:
+    - env/bin/python
+    - -B
+    - /gate/gate.py
+    network_mode: none
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 256m
+    restart: unless-stopped
+    volumes:
+    - ./procurement/guard:/gate:ro
+    - ./admin/run:/run/wkgate
+    - /var/run/docker.sock:/var/run/docker.sock:ro
+networks:
+  isolated:
+    driver: bridge
+  business:
+    external: true
+    name: business
+volumes:
+  docreader-tmp: {}
+  data-files: {}
+  postgres-data: {}
+  redis-data: {}

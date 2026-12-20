@@ -1,0 +1,17 @@
+.sy-inline .main,.sy-inline .platform-route-outlet,.sy-inline .dialogue-wrap,.sy-inline .dialogue-answers{min-width:0!important}
+.sy-inline .aside_box .logo_row,.sy-inline .aside_box .panel-resize-handle,.sy-inline .aside_box .menu_bottom,.sy-inline .menu_top .menu_box:not(:first-child),.sy-inline .menu_top .menu_box--cmdk{display:none!important}
+.sy-inline .main{--sidebar-width:216px!important}
+.sy-inline .aside_box{width:216px!important;min-width:216px!important;max-width:216px!important;border-right:1px solid #e2e8f0;background:#f7f9fc!important}
+.sy-inline .aside_box .menu_top{padding-top:12px}
+.sy-inline .dialogue-title span{display:none}
+.sy-inline .dialogue-title:before{content:"今天想查询或办理什么采购业务？";font-size:clamp(18px,2vw,26px);font-weight:600;color:#172c4e}
+.sy-inline .dialogue-title:after{content:"可以上传采购计划，或直接输入计划编号、物料和供应商。";display:block;font-size:14px;font-weight:400;color:#647894;margin-top:12px;line-height:1.6}
+.sy-inline .dialogue-title{display:block!important;line-height:1.45!important}
+.sy-inline .dialogue-answers{max-width:860px!important;padding-inline:24px!important;box-sizing:border-box}
+@media(max-width:780px){
+.sy-inline .main{--sidebar-width:0px!important}
+.sy-inline .aside_box{display:none!important}
+.sy-inline .dialogue-answers{padding-inline:16px!important}
+.sy-inline .dialogue-title:before{font-size:19px}
+.sy-inline .dialogue-title:after{font-size:13px}
+}

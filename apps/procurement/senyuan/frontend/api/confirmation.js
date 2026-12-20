@@ -2,10 +2,6 @@ import { $, esc, grid } from '../components/controls.js';
 import { ui } from '../state.js';
 import { drawList } from '../tables/list.js';
 import { sync } from '../api/workbench.js';
-import { kwOrigin } from '../settings.js';
-const host = kwOrigin,
-  box = $('sy-chat');
-
 const csrf = () => document.querySelector('meta[name=csrf]').content;
 function checkExpiry(response) {
   if (response.headers.get('X-SY-Review-Expired') === '1')
@@ -80,4 +76,4 @@ async function confirmOnce(ticket) {
   drawList();
   return v.message;
 }
-export { host, box, csrf, mcp, tool, verify, start, escRows, wire, confirmOnce };
+export { csrf, mcp, tool, verify, start, escRows, wire, confirmOnce };

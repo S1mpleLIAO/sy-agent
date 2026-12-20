@@ -31,6 +31,10 @@ def confirm(ticket, thread=None):
         and frappe.request.headers.get("X-Frappe-CSRF-Token") == frappe.sessions.get_csrf_token(),
         "请通过工作台确认",
     )
+    return _apply_confirmed(ticket, thread)
+
+
+def _apply_confirmed(ticket, thread=None):
     payload = take("confirm", ticket, True)
     if payload["kind"] == "batch_import":
         result = batch_import(payload["data"], commit=True)

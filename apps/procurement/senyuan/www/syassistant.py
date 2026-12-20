@@ -29,6 +29,9 @@ def get_context(context):
         raise frappe.Redirect
     context.no_cache = 1
     cfg = integration()
+    if "weknora" in cfg:
+        frappe.local.flags.redirect_location = "/procurement"
+        raise frappe.Redirect
     context.sy_origin = cfg["knowwork"]
     context.sy_upload = cfg["upload_mb"]
     context.web_key = _config()["key"]

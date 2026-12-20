@@ -1,0 +1,23 @@
+{
+  "frappe": "http://192.0.2.10:18384",
+  "knowwork": "http://192.0.2.10:18385",
+  "web_key": "SY_EXAMPLE_WEB_KEY",
+  "workspace": "SY_EXAMPLE_WORKSPACE",
+  "channel": "SY_EXAMPLE_CHANNEL_ID",
+  "server": "SY_EXAMPLE_SERVER_ID",
+  "mcp_url": "https://sy-frappe-auth:8443/api/v2/mcp",
+  "client": "SY_EXAMPLE_CLIENT_ID",
+  "sso_provider": "SY_EXAMPLE_SSO_ID",
+  "oauth_callback": "http://192.0.2.10:18385/api/auth/sso/SY_EXAMPLE_SSO_ID/callback",
+  "assistant": true,
+  "upload_mb": 10,
+  "versions": {
+    "frappe": "16.66.0",
+    "weknora": "0.9.1"
+  },
+  "proxy_env": "proxy.sh",
+  "sandbox": true,
+  "plugin_trial": "docker",
+  "sandbox_internet": false,
+  "client_ip": "192.0.2.20"
+}

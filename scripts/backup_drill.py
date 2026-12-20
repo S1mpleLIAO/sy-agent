@@ -18,14 +18,18 @@ def command(*args, **opts):
 
 @contextmanager
 def temporary_database(flavor):
-    postgres = flavor == "postgres"
+    postgres = flavor in ("postgres","weknora")
     from instance import project
     original = project()+("-postgres-1" if postgres else "-db-1")
+    if flavor=="weknora":
+        from instance import names
+        original=names()[2]+"-postgres-1"
     image = command("docker", "inspect", "-f", "{{.Image}}", original).decode().strip()
     check(image.startswith("sha256:"), "找不到本机数据库镜像")
     name = "sy-drill-" + uuid4().hex
     volume = "/var/lib/postgresql/data" if postgres else "/var/lib/mysql"
     db = "POSTGRES_DB=knowwork" if postgres else "MARIADB_DATABASE=drill"
+    if flavor=="weknora":db="POSTGRES_DB=postgres"
     var = "POSTGRES_PASSWORD" if postgres else "MARIADB_ROOT_PASSWORD"
     secret = secrets.token_urlsafe(32)
     env = dict(os.environ, **{var: secret, "MYSQL_PWD": secret})
@@ -44,6 +48,7 @@ def temporary_database(flavor):
 
         probe = (["psql", "-U", "postgres", "-d", "knowwork", "-Atc", "SELECT 1"] if postgres
                  else ["mariadb", "-uroot", "-N", "drill", "-e", "SELECT 1"])
+        if flavor=="weknora":probe[4]="postgres"
         for _ in range(90):
             try:
                 # During image init a temporary daemon may already accept queries.
@@ -96,5 +101,13 @@ def drill(kind, base, deploy):
     check(kind != "files", "附件快照没有数据库，请去掉 --database")
     if kind in ("all", "db", "frappe"):
         restore_mariadb(next((base / "frappe").glob("*-database.sql.gz")))
-    if kind in ("all", "knowwork"):
+    if kind=="weknora" or (kind=="all" and (base/"weknora").is_dir()):
+        with temporary_database("weknora") as (run,_,_):
+            run("createdb","-U","postgres","-T","template0","wk_restore")
+            with (base/"weknora/database.dump").open("rb") as f:
+                run("pg_restore","--no-owner","--no-acl","--exit-on-error","-U","postgres","-d","wk_restore",stdin=f)
+            count=run("psql","-U","postgres","-d","wk_restore","-Atc","SELECT count(*) FROM sessions")
+            check(int(count)>=0,"未发现会话表")
+            print("WeKnora 数据库恢复通过")
+    elif kind in ("all", "knowwork"):
         restore_postgres(next((base / "knowwork").glob("knowwork-*")), deploy)

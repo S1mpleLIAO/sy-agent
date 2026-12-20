@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 
 from app_registry import live_compose, read_apps, render
-from lifecycle import FRAPPE, KNOWWORK
+from lifecycle import FRAPPE
+from wk_stack import WK_GROUP
 from topology import image
 from instance import names,project
 
@@ -23,7 +24,7 @@ class CompactDeploymentTests(unittest.TestCase):
     def test_services_pinned_and_grouped(self):
         self.assertEqual(set(self.services), set(FRAPPE))
         self.assertEqual(self.spec['name'], project())
-        self.assertEqual(len(set(FRAPPE+KNOWWORK)), 12)
+        self.assertEqual(set(WK_GROUP), {'app','frontend','postgres','redis','docreader','wk-procure','wk-skill-gate'})
         self.assertEqual(image(), self.services['backend']['image'])
         self.assertEqual(image(), self.services['frontend']['image'])
         self.assertTrue(self.services['frontend']['init'])
@@ -55,5 +56,22 @@ class CompactDeploymentTests(unittest.TestCase):
             self.assertEqual(entry['version'],config[key].lstrip('v'))
             self.assertRegex(entry['revision'],r'^[0-9a-f]{40}$')
             self.assertRegex(entry['sha256'],r'^[0-9a-f]{64}$')
-        lock=json.loads((ROOT/'extensions/knowwork/upstream.lock.json').read_text())
-        self.assertEqual(lock['archive_sha256'],versions['knowwork']['sha256'])
+        self.assertEqual(set(versions),{'frappe','weknora'})
+        from wk_stack import tags
+        for service,tag in tags().items():
+            self.assertTrue(tag.endswith(versions['weknora']['revision'][:12]))
+            self.assertTrue((ROOT/'docker/weknora'/(service+'.Dockerfile')).is_file())
+
+    def test_assistant_entry(self):
+        src=ROOT/'apps/procurement/senyuan'
+        template=(src/'www/procurement.html').read_text()
+        self.assertIn('sy-weknora',template)
+        self.assertNotIn('sy-knowwork',template)
+        self.assertNotIn('id="sy-chat"',template)
+        self.assertNotIn('knowwork',(ROOT/'compose.yaml').read_text().lower())
+
+    def test_workspace_origin_is_exact(self):
+        from wk_stack import origin
+        self.assertEqual(origin('https://example.org:8080/'),'https://example.org:8080')
+        for url in ('http://user@example.org','file:///tmp/no','https://example.org/path','https://example.org?token=value'):
+            with self.assertRaises(ValueError):origin(url)

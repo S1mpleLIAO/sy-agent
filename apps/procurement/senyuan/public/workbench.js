@@ -144,6 +144,129 @@
     return `<label class="field">${labels[k]}<select name="${k}">${blank ? '<option value="">保持原值</option>' : ""}${opt(arr, v)}</select></label>`;
   }
 
+  // frontend/assistant/weknora.js
+  var login = document.querySelector("meta[name=sy-weknora]")?.content;
+  var origin = login && new URL(login).origin;
+  var pane;
+  var frame;
+  var mcpActive;
+  var mode = "";
+  var identity = "";
+  var timer;
+  var serial = 0;
+  function reset(message = "") {
+    serial++;
+    clearTimeout(timer);
+    frame?.remove();
+    frame = null;
+    identity = "";
+    if (pane) {
+      $("wk-info").hidden = false;
+      $("wk-message").textContent = message;
+      $("wk-retry").hidden = !message;
+    }
+  }
+  async function checkUser() {
+    const r = await fetch("/api/method/senyuan.wk_membership.current", { cache: "no-store" });
+    if (!r.ok) throw Error();
+    const { email, mcp_active } = (await r.json()).message;
+    if (!email || identity && identity !== email) throw Error();
+    mcpActive = mcp_active;
+    return email;
+  }
+  async function connect() {
+    const current = ++serial;
+    try {
+      const user = await checkUser();
+      if (current !== serial) return;
+      if (frame) return;
+      identity = user;
+      $("wk-info").hidden = false;
+      $("wk-message").textContent = "正在登录并连接个人采购工具…";
+      $("wk-retry").hidden = true;
+      frame = document.createElement("iframe");
+      frame.title = "森远采购助手原生对话";
+      frame.referrerPolicy = "no-referrer";
+      frame.src = login;
+      $("wk-content").prepend(frame);
+      timer = setTimeout(() => reset("连接超时，请重试。"), 5e4);
+    } catch {
+      if (current === serial) reset("登录已失效或无采购权限，请重新登录工作台。");
+    }
+  }
+  function hide() {
+    mode = "";
+    if (pane) pane.hidden = true;
+    document.body.classList.remove("wk-page", "wk-dock");
+    $("wk-menu")?.classList.remove("on");
+    $("wk-launch")?.setAttribute("aria-expanded", "false");
+  }
+  function show(next) {
+    if ($("dlg")?.open) return;
+    if (!pane) {
+      pane = document.createElement("section");
+      pane.id = "wk-pane";
+      pane.setAttribute("aria-label", "采购助手");
+      pane.innerHTML = '<header><b>森远采购助手</b><span></span><button id="wk-mode"></button><button id="wk-close">收起</button></header><div class="wk-note">对话使用外部模型，请仅上传获准处理的资料。</div><div id="wk-content"><div id="wk-info"><span id="wk-message"></span><button id="wk-retry" hidden>重新连接</button></div></div>';
+      document.body.append(pane);
+      $("wk-mode").onclick = () => show(mode === "page" ? "dock" : "page");
+      $("wk-close").onclick = hide;
+      $("wk-retry").onclick = connect;
+      window.addEventListener("message", (e) => {
+        if (!frame || e.origin !== origin || e.source !== frame.contentWindow || e.data?.source !== "sy-weknora") return;
+        if (e.data.type === "identify") e.source.postMessage({ source: "sy-frappe", email: identity, mcpActive }, origin);
+        if (e.data.type === "ready") {
+          clearTimeout(timer);
+          $("wk-info").hidden = true;
+        }
+        if (e.data.type === "error") reset(e.data.message || "连接失败");
+      });
+      document.addEventListener("click", (e) => {
+        if (mode === "page" && e.target.closest("#side nav button:not(#wk-menu)")) hide();
+      }, true);
+      const check2 = async () => {
+        if (!frame || document.hidden) return;
+        try {
+          await checkUser();
+        } catch {
+          reset("账号或权限已变化，请刷新工作台。");
+        }
+      };
+      setInterval(check2, 3e4);
+      document.addEventListener("visibilitychange", check2);
+      window.addEventListener("pagehide", () => {
+        hide();
+        reset();
+      });
+    }
+    mode = next;
+    pane.hidden = false;
+    document.body.classList.toggle("wk-page", mode === "page");
+    document.body.classList.toggle("wk-dock", mode === "dock");
+    $("wk-menu")?.classList.toggle("on", mode === "page");
+    $("wk-launch")?.setAttribute("aria-expanded", "true");
+    $("wk-mode").textContent = mode === "page" ? "侧栏模式" : "全屏模式";
+    connect();
+  }
+  function renderWeKnora() {
+    if (!login) return;
+    const entry2 = document.createElement("button");
+    entry2.id = "wk-menu";
+    entry2.title = "森远采购助手 · WeKnora";
+    entry2.innerHTML = icon("Bot", 19) + "<span>采购助手</span>";
+    entry2.onclick = () => show("page");
+    entry2.classList.toggle("on", mode === "page");
+    $("side").querySelector("nav").append(entry2);
+    const btn2 = document.createElement("button");
+    btn2.id = "wk-launch";
+    btn2.title = "打开采购助手侧栏";
+    btn2.className = "bare";
+    btn2.innerHTML = icon("Bot", 16) + "<span>采购助手</span>";
+    btn2.setAttribute("aria-expanded", String(!!mode));
+    btn2.onclick = () => mode === "dock" ? hide() : show("dock");
+    $("bar").lastElementChild.prepend(btn2);
+  }
+
   // frontend/export/spreadsheet.js
   function exportPlanLines() {
     const results = asLines(planMatches());
@@ -489,10 +612,10 @@
       null,
       "wide"
     );
-    let box2 = $("audits"), ticket = 0;
+    let box = $("audits"), ticket = 0;
     window.loadAudit = async (start2) => {
       const key = ++ticket;
-      box2.textContent = "正在查询…";
+      box.textContent = "正在查询…";
       try {
         const res = await rpc("audit", null, {
           ledger: id,
@@ -500,8 +623,8 @@
           imports: $("include-import")?.checked ? "1" : "0",
           offset: start2
         });
-        if (key !== ticket || !box2.isConnected) return;
-        box2.innerHTML = (res.items.length ? grid(
+        if (key !== ticket || !box.isConnected) return;
+        box.innerHTML = (res.items.length ? grid(
           [
             "操作时间（北京时间）",
             "台账编号",
@@ -526,7 +649,7 @@
           )
         ) : '<p class="item">暂无匹配记录' + (id ? "" : "，可勾选「含历史导入」查看导入时的状态") + "。</p>") + '<div class="actions">' + btn("上一页", "loadAudit(" + (start2 - 50) + ")", "", "", !start2) + btn("下一页", "loadAudit(" + (start2 + 50) + ")", "", "", !res.more) + "</div>";
       } catch (e) {
-        box2.textContent = e.message;
+        box.textContent = e.message;
       }
     };
     $("audit-filter").onkeydown = (e) => {
@@ -688,16 +811,7 @@
     reviewTools();
   }
 
-  // frontend/settings.js
-  var meta = (key) => document.querySelector("meta[name=" + key + "]")?.content;
-  var kwOrigin = new URL(meta("sy-knowwork")).origin;
-  var uploadMB = Number(meta("sy-upload"));
-  if (!Number.isInteger(uploadMB) || uploadMB < 1 || uploadMB > 10) throw Error("附件配置无效");
-  var fileLimit = uploadMB * 1024 ** 2;
-
   // frontend/api/confirmation.js
-  var host = kwOrigin;
-  var box = $("sy-chat");
   var csrf = () => document.querySelector("meta[name=csrf]").content;
   function checkExpiry(response) {
     if (response.headers.get("X-SY-Review-Expired") === "1")
@@ -1006,6 +1120,12 @@
       updateCount();
     };
   }
+
+  // frontend/settings.js
+  var meta = (key) => document.querySelector("meta[name=" + key + "]")?.content;
+  var uploadMB = Number(meta("sy-upload"));
+  if (!Number.isInteger(uploadMB) || uploadMB < 1 || uploadMB > 10) throw Error("附件配置无效");
+  var fileLimit = uploadMB * 1024 ** 2;
 
   // frontend/plans/import.js
   async function uploadPlan() {
@@ -1867,128 +1987,6 @@
     toast(ids.length ? "成功保存 " + ids.length + " 条台账" : "没有字段变动");
   }
 
-  // frontend/assistant/embed.js
-  var syAssistant = (() => {
-    const box2 = $("sy-chat"), host2 = kwOrigin, body = document.body;
-    if (!box2) return { render() {
-    }, leave() {
-    } };
-    let mode = "", frame, openedFrom = "", launch, menuButton;
-    const guide = $("sy-admin");
-    function leave(restore = false) {
-      body.classList.remove("sy-page", "sy-dock");
-      box2.hidden = true;
-      mode = "";
-      if (menuButton) menuButton.classList.remove("on");
-      if (launch) launch.setAttribute("aria-expanded", "false");
-      if (location.hash === "#assistant") history.replaceState(null, "", openedFrom || "#plans");
-      if (restore) (launch || menuButton)?.focus();
-      document.querySelector("main").inert = false;
-    }
-    function fail() {
-      if (frame) frame.remove();
-      frame = null;
-      $("sy-fail").hidden = false;
-    }
-    function create() {
-      $("sy-fail").hidden = true;
-      frame = document.createElement("iframe");
-      frame.title = "森远采购助手对话";
-      frame.referrerPolicy = "origin";
-      frame.src = host2 + "/embed/" + encodeURIComponent(box2.dataset.channel) + "?sy=1";
-      box2.querySelector(".sy-box").appendChild(frame);
-    }
-    function show(next) {
-      if (document.querySelector("#dlg").open) return;
-      if (innerWidth <= 1060) body.classList.remove("slim");
-      const full = next === "page";
-      if (location.hash !== "#assistant") openedFrom = location.hash;
-      mode = next;
-      box2.hidden = false;
-      body.classList.toggle("sy-page", full);
-      body.classList.toggle("sy-dock", !full);
-      if (menuButton) menuButton.classList.toggle("on", full);
-      if (launch) launch.setAttribute("aria-expanded", "true");
-      document.querySelector("main").inert = full;
-      history.replaceState(null, "", full ? "#assistant" : openedFrom || "#plans");
-      $("sy-size").textContent = full ? "侧栏模式" : "展开";
-      $("sy-close").textContent = full ? "返回采购" : "收起";
-      if (!frame) create();
-    }
-    function render2() {
-      const nav = $("side").querySelector("nav");
-      menuButton = document.createElement("button");
-      menuButton.id = "sy-menu";
-      menuButton.title = "智能助手";
-      menuButton.innerHTML = icon("Bot", 19) + "<span>智能助手</span>";
-      menuButton.onclick = () => show("page");
-      nav.append(menuButton);
-      launch = document.createElement("button");
-      launch.id = "sy-launch";
-      launch.title = "打开智能助手";
-      launch.innerHTML = icon("Bot", 16) + "<span>智能助手</span>";
-      launch.setAttribute("aria-label", "打开智能助手");
-      launch.setAttribute("aria-controls", "sy-chat");
-      launch.setAttribute("aria-expanded", String(!!mode));
-      launch.onclick = () => mode ? leave(true) : show("dock");
-      $("statusSave").after(launch);
-      if (location.hash === "#assistant") show("page");
-    }
-    window.addEventListener("message", async (e) => {
-      if (!frame || e.origin !== host2 || e.source !== frame.contentWindow) return;
-      if (e.data?.type === "knowwork:close") {
-        leave(true);
-        return;
-      }
-      if (e.data?.type !== "knowwork:token-request") return;
-      const source = e.source;
-      try {
-        const r = await fetch("/api/method/senyuan.www.syassistant.login_ticket", {
-          method: "POST",
-          cache: "no-store",
-          headers: {
-            Accept: "application/json",
-            "X-Frappe-CSRF-Token": document.querySelector("meta[name=csrf]").content
-          }
-        });
-        const v = await r.json();
-        if (!r.ok || typeof v.message !== "string") throw Error();
-        if (source === frame?.contentWindow)
-          source.postMessage({ type: "knowwork:token", token: v.message }, host2);
-      } catch {
-        if (source === frame?.contentWindow) fail();
-      }
-    });
-    $("sy-view-menu").innerHTML = icon("PanelLeft", 17);
-    $("sy-view-menu").onclick = collapse;
-    $("sy-close").onclick = () => leave(true);
-    $("sy-size").onclick = () => show(mode === "page" ? "dock" : "page");
-    $("sy-retry").onclick = create;
-    if (guide) guide.onclick = () => window.open(kwOrigin + "/login", "_blank", "noopener,noreferrer");
-    window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && mode && !document.querySelector("dialog[open]")) leave(true);
-    });
-    window.addEventListener("hashchange", () => {
-      if (location.hash === "#assistant") {
-        show("page");
-        return;
-      }
-      if (mode === "page") {
-        const target = location.hash;
-        leave();
-        if (["#plans", "#ledger"].includes(target)) go(target === "#plans" ? 1 : 2);
-      }
-    });
-    window.addEventListener("pagehide", () => {
-      frame?.remove();
-      frame = null;
-    });
-    window.addEventListener("pageshow", (e) => {
-      if (e.persisted) location.reload();
-    });
-    return { render: render2, leave };
-  })();
-
   // frontend/workspace/navigation.js
   function plot() {
   }
@@ -2024,7 +2022,6 @@
     setTimeout(plot, 30);
   }
   function go(p, f = {}) {
-    syAssistant.leave();
     if ($("dlg").open) $("dlg").close();
     ui.page = p;
     ui.section = 0;
@@ -2043,7 +2040,7 @@
   function render() {
     $("side").innerHTML = `<div class="brand"><svg width="36" height="36" viewBox="0 0 40 40"><path d="M11 3h27l-6 9H14l-3 4H2z" fill="#82ccff"/><path d="M2 16h28l7 8H9z" fill="#4787ff"/><path d="M37 24l-9 13H1l6-9h18l3-4" fill="#3372ff"/></svg><span>森远采购</span></div><span class="group">工作空间</span><nav>${menu.map((t, i) => !i ? "" : `<button class="${ui.page === i ? "on" : ""}" title="${t}" onclick="go(${i})">${icon(mi[i], 19)}<span>${t}</span>${i === 3 ? "<em>待开放</em>" : ""}</button>`).join("")}</nav><svg class="sky" viewBox="0 0 210 160" fill="none" stroke="#46658d" stroke-width=".8"><path d="M-3 66l52-30 46 26 25-14 97 56M-6 84l55-31 42 24 29-17 94 53M49 53v55M120 60v36M0 136l49-28 62 35M-2 156l67-39M16 161l61-35M6 102l30-18v12L6 114zM6 105l30-18M15 97v11m10-17v11M56 67l27 15v19L56 86zM65 72v19m9-14v19M56 76l27 15M-10 70l59-34v-8L0 55M120 48v-7l93 54M152 60V20l15 8v41M152 20l8-4 15 8v49m-8-45 8-4M183 79V37l14 7v43M183 37l7-4 14 7v52m-7-48 7-4" opacity=".62"/><path fill="#1b3457" d="M91 100l37-21 47 26-36 22zM91 100v24l48 27v-24zM139 127l36-22v24l-36 22z"/><path d="M99 106v20m8-16v20m8-15v20m8-15v19m8-14v19m14-15 24-14v14l-24 14zM104 93l47 27m-35-34 47 27M56 151l36-21m71 18 48-28"/></svg><div class="foot">${btn("<span>退出登录</span>", "logout()", "ArrowLeft")}</div>`;
     $("bar").innerHTML = `<div class="flex">${btn("", "collapse()", "PanelLeft", "bare")}<span class="sep hide"></span><b>${menu[ui.page]}</b></div><div class="flex"><span id="statusSave"></span><span class="flex muted date">${icon("CalendarDays", 15)} ${today.replace("-", "年").replace("-", "月")}日　星期${"日一二三四五六"[(/* @__PURE__ */ new Date()).getDay()]}</span><span class="sep hide"></span>${btn("刷新数据", "refresh()", "RefreshCw", "bare")}<span class="sep"></span><span class="avatar">${esc(ui.state.user.slice(0, 1))}</span><b class="hide">${esc(ui.state.user)}</b></div>`;
-    syAssistant.render();
+    renderWeKnora();
     $("view").innerHTML = listPage();
     drawList();
   }
@@ -2110,99 +2107,6 @@ ${!pl && ui.section === 2 ? '<div id="pending-hint" class="notice"></div>' : ""}
       $("view").innerHTML = '<div class="empty">' + esc(e.message) + btn("重新加载", "location.reload()") + btn("重新登录", "logout()") + "</div>";
     }
   }
-
-  // frontend/assistant/history.js
-  async function readHistory(e) {
-    if (e.origin !== host || !box || e.source !== box.querySelector("iframe")?.contentWindow || e.data?.type !== "sy:history")
-      return;
-    const { id, thread, query, before } = e.data;
-    const answer = (v) => e.source.postMessage({ type: "sy:historyResult", id, ...v }, host);
-    try {
-      if (!ui.identity) await verify();
-      const res = await fetch("/api/method/senyuan.chat_history.history", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Frappe-CSRF-Token": csrf(),
-          Accept: "application/json"
-        },
-        body: JSON.stringify({
-          identity: ui.identity,
-          thread: thread || "",
-          query: query || "",
-          before: before || ""
-        })
-      });
-      const v = await res.json();
-      if (!res.ok || !v.message) throw Error();
-      answer({ payload: v.message });
-    } catch {
-      answer({ error: "无法读取历史对话，请检查登录状态并重试。" });
-    }
-  }
-  window.addEventListener("message", readHistory);
-
-  // frontend/assistant/bridge.js
-  (() => {
-    const host2 = kwOrigin;
-    const ops = /* @__PURE__ */ new Set(["draft_read", "draft_save", "draft_status", "receipts", "offer", "inspect", "plans", "plan", "matches", "preview", "approve"]);
-    window.addEventListener("message", async (e) => {
-      const frame = document.querySelector("#sy-chat .sy-box iframe");
-      const m = e.data;
-      if (!frame || e.origin !== host2 || e.source !== frame.contentWindow || m?.type !== "sy:procurement:request" || !ops.has(m.action) || typeof m.thread !== "string" || typeof m.id !== "string")
-        return;
-      const target = frame.contentWindow;
-      const reply = (data) => {
-        if (target && target === frame.contentWindow && frame.isConnected)
-          target.postMessage({ type: "sy:procurement:reply", id: m.id, ...data }, host2);
-      };
-      try {
-        const body = JSON.stringify({ action: m.action, thread: m.thread, data: m.data || {} });
-        const response = await fetch("/api/method/senyuan.dialog.flow", {
-          method: "POST",
-          credentials: "same-origin",
-          cache: "no-store",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            "X-Frappe-CSRF-Token": document.querySelector("meta[name=csrf]").content
-          },
-          body,
-          keepalive: m.action === "draft_save" && new Blob([body]).size < 6e4
-        });
-        const v = await response.json().catch(() => ({}));
-        if (response.headers.get("X-SY-Review-Expired") === "1") {
-          reply({ expired: true, error: "核对已超时，请重新核对。" });
-          return;
-        }
-        if (!response.ok || !Object.hasOwn(v, "message")) {
-          let reason = response.status === 413 ? "附件过大，请检查原件大小。" : response.status === 403 ? "登录失效或没有操作权限，请刷新页面。" : "请求未完成，请检查数据或重新核对。";
-          try {
-            let msg = JSON.parse(v._server_messages)[0];
-            if (typeof msg === "string") msg = JSON.parse(msg);
-            if (/[一-龥]/.test(msg.message))
-              reason = String(msg.message).replace(/<[^>]*>/g, "").slice(0, 220);
-          } catch {
-          }
-          reply({ error: reason });
-          return;
-        }
-        reply({ result: v.message });
-        if (m.action === "approve" && !v.message?.outdated && typeof sync === "function") {
-          Promise.resolve(sync()).then(() => {
-            if (typeof drawList === "function" && !document.querySelector("#dlg[open]")) drawList();
-          }).catch(() => {
-          });
-        }
-      } catch {
-        reply({
-          error: m.action === "approve" ? "网络中断，请先查询回执或重新读取计划，避免重复提交。" : "连接失败，请稍后重试。"
-        });
-      }
-    });
-  })();
 
   // frontend/main.js
   Object.assign(window, {

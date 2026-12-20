@@ -1,25 +1,10 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>森远采购工作台</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="sy-knowwork" content="{{ sy_origin | e }}"><meta name="sy-upload" content="{{ sy_upload | e }}"><meta name="csrf" content="{{ csrf_token }}">
+<meta name="sy-weknora" content="{{ sy_weknora | e }}">
+<meta name="sy-upload" content="{{ sy_upload | e }}"><meta name="csrf" content="{{ csrf_token }}">
 <link rel="icon" href="/assets/senyuan/logo.svg">
 <link rel="stylesheet" href="/assets/senyuan/desk.css?v=1"><style>.phase-tabs{display:flex;flex-wrap:wrap;gap:4px;max-width:100%}.phase-tabs button{white-space:nowrap}.sc.work td:nth-child(3) button{font-size:12px;margin-top:3px}#audits .sc{max-height:54vh;overflow:auto}#audits td{white-space:pre-wrap;word-break:break-word;min-width:90px;max-width:245px}#audits td:first-child{min-width:165px}#audits td:nth-child(2){min-width:108px}#dlg details p{font-size:13px} @media(max-width:700px){.phase-tabs{width:100%}.phase-tabs button{padding:5px 8px}#dlg footer{flex-wrap:wrap}}
-</style><style>.archive-preview .sc{max-height:42vh;overflow:auto}.archive-preview td{max-width:220px}#bulk-all[hidden]{display:none}#bulk-review:disabled{opacity:.5;cursor:not-allowed}.tools .actions{flex-wrap:wrap}#pending-hint{margin:4px 12px 12px}.sc.work td:nth-child(3) small{display:block;max-width:120px;white-space:normal}</style><link rel="stylesheet" href="/assets/senyuan/sourcing.css?v=20261218-3"><link rel="stylesheet" href="/assets/senyuan/entry-dates.css?v=3"><link rel="stylesheet" href="/assets/senyuan/proc.css?v=1"></head>
+</style><style>.archive-preview .sc{max-height:42vh;overflow:auto}.archive-preview td{max-width:220px}#bulk-all[hidden]{display:none}#bulk-review:disabled{opacity:.5;cursor:not-allowed}.tools .actions{flex-wrap:wrap}#pending-hint{margin:4px 12px 12px}.sc.work td:nth-child(3) small{display:block;max-width:120px;white-space:normal}</style><link rel="stylesheet" href="/assets/senyuan/sourcing.css?v=20261218-3"><link rel="stylesheet" href="/assets/senyuan/entry-dates.css?v=3"><link rel="stylesheet" href="/assets/senyuan/proc.css?v=1"><link rel="stylesheet" href="/assets/senyuan/wk-frame.css?v=1"></head>
 <body><div id="mask" onclick="collapse()"></div><aside id="side"></aside><main><div class="bar" id="bar"></div><div id="view"></div></main><dialog id="dlg"></dialog><div id="toast" hidden class="toast"></div>
-{% if sy_channel %}
-<link rel="stylesheet" href="/assets/senyuan/assistant.css?v=20261218-2">
-<section id="sy-chat" hidden data-channel="{{ sy_channel | e }}" aria-label="采购智能助手">
- <div class="sy-actions">
-  <div class="sy-left"><button class="bare" id="sy-view-menu" aria-label="展开或折叠菜单"></button><strong>智能助手</strong></div>
-  <div class="sy-right">
-  {% if sy_admin %}<button class="bare" id="sy-admin">管理后台</button>{% endif %}
-  <button id="sy-size">展开</button><button id="sy-close" class="bare">收起</button>
-  </div>
- </div>
- <div class="sy-box"><div class="sy-note">智能对话使用 DeepSeek 官方服务，问题、聊天附件和工具返回结果可能发送至外部。请仅上传获准处理的资料。</div>
- <div id="sy-fail" hidden>登录验证失败，请重新登录或<button class="link" id="sy-retry">重试</button>。</div></div>
-</section>
-
-{% endif %}
-
-<script src="/assets/senyuan/icons.js?v=1"></script><script src="/assets/senyuan/plan-batch.js?v=3"></script><script src="/assets/senyuan/workbench.js?v=04"></script></body></html>
+<script src="/assets/senyuan/icons.js?v=1"></script><script src="/assets/senyuan/plan-batch.js?v=3"></script><script src="/assets/senyuan/workbench.js?v=08"></script></body></html>

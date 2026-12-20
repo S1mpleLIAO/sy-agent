@@ -13,8 +13,8 @@ from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Asia/Shanghai")
 LABEL = "sy-agent/backup/v1"
-TYPES = ("all", "frappe", "knowwork", "db", "files")
-ID = re.compile(r"\d{8}T\d{6}-(?:all|frappe|knowwork|db|files)-[0-9a-f]{10}")
+TYPES = ("all", "frappe", "weknora", "knowwork", "db", "files")
+ID = re.compile(r"\d{8}T\d{6}-(?:all|frappe|weknora|knowwork|db|files)-[0-9a-f]{10}")
 
 
 def check(condition, message):
@@ -95,7 +95,7 @@ def expiry(kind, when):
 
 
 def due(now, records):
-    for kind, hour in [("files", 0), ("db", 0), ("frappe", 1), ("knowwork", 2)]:
+    for kind, hour in [("files", 0), ("db", 0), ("frappe", 1), ("weknora", 2)]:
         if now.hour < hour:
             continue
         if not any(r["kind"] == kind and r["mode"] == "scheduled"

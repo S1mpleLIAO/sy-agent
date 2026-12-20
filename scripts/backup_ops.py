@@ -52,35 +52,31 @@ def site_backup(path, full):
             dest.chmod(0o600)
 
 
-def environment():
-    cfg = json.loads((SITE / "private/sy-settings.json").read_text())
-    return dict(os.environ, SY_HTTPS_PROXY=cfg.get("https_proxy", ""))
-
-
-def knowwork(path):
-    # Only point the official script at a fresh, private, per-run destination.
-    import re, tempfile
-    text = (DEPLOY / "backup.sh").read_text()
-    body = 'compose() {\n  docker compose -p sy-agent -f "$SCRIPT_DIR/../../../../compose.yaml" --profile maintenance "$@"\n}'
-    body = body.replace('-p sy-agent', '-p '+project())
-    text, count = re.subn(r"^compose\(\) \{.*?^\}", lambda _: body, text, flags=re.M|re.S)
-    check(count == 1, "请核对 KnowWork 备份脚本的 Compose 入口")
-    with tempfile.NamedTemporaryFile(dir=DEPLOY, mode="w") as f:
-        f.write(text)
-        f.flush()
-        run("bash", f.name, "--to", path, "--keep", "0", cwd=DEPLOY,
-            env=environment(), stdin=subprocess.DEVNULL)
+def weknora(path):
+    from wk_stack import command as wk_command
+    for name,service,command in [
+        ("database.dump","postgres",["pg_dump","-U","postgres","-Fc","WeKnora"]),
+        ("files.tar","app",["tar","cf","-","-C","/data/files","."]),
+    ]:
+        with (path/name).open("wb") as out:
+            subprocess.run([*wk_command(),"exec","-T",service,*command],stdin=subprocess.DEVNULL,
+                           stdout=out,check=True,timeout=3600)
 
 
 def configuration_paths():
-    parents = ["config", "sso", "frappe/bootstrap", "frappe/secrets", "frappe/access.conf", "frappe/compose.yaml",
+    parents = ["config", "frappe/secrets", "frappe/access.conf", "frappe/compose.yaml",
                "frappe/state/sites/common_site_config.json", "frappe/state/sites/apps.txt",
-               "knowwork/config", "knowwork/admin.json", "knowwork/channel.json",
-               "knowwork/src/deploy/.env", "knowwork/src/deploy/sy-proxy.yml",
-               "knowwork/src/deploy/sy-default.conf", "knowwork/src/deploy/sy-embed.conf",
-               "knowwork/knowwork.tar.gz", "knowwork/src/deploy/sy-images.yml", "instance.json", "images.json", "frappe/frappe.tar.gz"]
+               "weknora/.env", "weknora/compose.yaml","weknora/procurement","weknora/weknora.tar.gz",
+               "instance.json", "images.json", "frappe/frappe.tar.gz"]
+    parents.extend("weknora/admin/"+f for f in ["agent","service","clients.json","proc.env","login.txt",
+                  "managed-viewers.json","sandbox-id"])
+    if (HOME/'weknora/admin/generated.json').exists():
+        parents.append('frappe/routing')
+        parents.extend('weknora/admin/'+f for f in ('generated.json','owner-created','KnowledgeQA','Embedding'))
+    else:
+        parents.extend(['sso','frappe/bootstrap','weknora/admin/endpoint.json'])
     paths = [HOME / p for p in parents] + [SITE / "site_config.json"]
-    paths.extend(KW.glob("*.py"))
+
     if (HOME / "proxy.sh").is_file():
         paths.append(HOME / "proxy.sh")
     paths.extend((SITE / "private").glob("*.json"))
@@ -104,13 +100,10 @@ def preflight(kind):
         run("docker", "compose", "-p", project(), "-f", ROOT / "compose.yaml",
             "exec", "-T", "-u", "1000", "backend", "test", "-f",
             "sites/" + SITE.name + "/site_config.json", stdin=subprocess.DEVNULL)
-    if kind in ("all", "knowwork"):
-        for script in ("backup.sh", "restore.sh", "postgres/backup/dump.sh", "postgres/backup/restore-db.sh"):
-            run("bash", "-n", DEPLOY / script)
-        services = run("docker", "compose", "-p", project(), "-f", ROOT / "compose.yaml", "--profile", "maintenance", "config", "--services", cwd=DEPLOY,
-                       env=environment()).decode().splitlines()
-        check({"runtime-host", "postgres", "rustfs", "worker", "bootstrap"} <= set(services),
-              "KnowWork 组件不完整")
+    if kind in ("all", "weknora"):
+        from wk_stack import command as wk_command
+        running=run(*wk_command(),"ps","--status","running","--services").decode().splitlines()
+        check({"app","postgres","wk-procure"}<=set(running),"WeKnora 不完整")
     print(kind, "采集前置检查通过")
 
 
@@ -135,8 +128,8 @@ def collect(kind, base):
         return
     if kind in ("frappe", "db", "all"):
         site_backup(private(base / "frappe"), kind != "db")
-    if kind in ("knowwork", "all"):
-        knowwork(private(base / "knowwork"))
+    if kind in ("weknora", "all"):
+        weknora(private(base / "weknora"))
     if kind != "db":
         configuration(base)
 
@@ -173,7 +166,12 @@ def validate(kind, data):
         if kind != "db":
             check(len(list(f.glob("*-files.tgz"))) == 2, "附件包不完整")
             one(f, "*-private-files.tgz")
-    if kind in ("knowwork", "all"):
+    if kind == "weknora" or (kind == "all" and (data/"weknora").is_dir()):
+        w=data/"weknora"
+        with (w/"database.dump").open("rb") as f:
+            check(f.read(5)==b"PGDMP","WeKnora 数据库格式异常")
+        check((w/"files.tar").stat().st_size>0,"缺少 WeKnora 附件包")
+    elif kind in ("knowwork", "all"):
         k = one(data / "knowwork", "knowwork-*")
         for name in ("database.dump", "database-counts.tsv", "database-meta.tsv", "env", "files.tar", "secrets.tar", "host-data.tar",
                      "manifest.txt", "SHA256SUMS"):
@@ -198,7 +196,7 @@ def register(commands):
         sub.set_defaults(backup_command=True)
         return sub
     p = add("backup", "手动创建私有备份，正式执行前可加 --dry-run")
-    p.add_argument("scope", nargs="?", choices=TYPES, default="all")
+    p.add_argument("scope", nargs="?", choices=[k for k in TYPES if k!="knowwork"], default="all")
     p.add_argument("--upgrade", action="store_true", help="标记为升级前留存")
     p.add_argument("--dry-run", action="store_true")
     p = add("backup-run-due", "执行到期任务，默认关闭")
@@ -245,7 +243,7 @@ def operate(args, cfg):
             print("系统定时器", "运行中" if active else "未运行")
         if (VAULT / "failures.log").is_file():
             print("存在历史失败记录，详见备份目录中的 failures.log")
-        print("北京时间，每 15 分钟附件、每小时数据库、每日 01 时 Frappe、02 时 KnowWork")
+        print("北京时间，每 15 分钟附件、每小时数据库、每日 01 时 Frappe、02 时 WeKnora")
         records = STORE.records()
         for kind in TYPES:
             print(kind, next((r["time"] for r in records if r["kind"] == kind), "暂无"))
@@ -263,7 +261,7 @@ def operate(args, cfg):
         for kind in kinds:
             preflight(kind)
         return
-    with (KW / ".deploy.lock").open("a") as lock:
+    with (HOME / ".deploy.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if action == "backup-verify":
             item = STORE.verify(args.id)

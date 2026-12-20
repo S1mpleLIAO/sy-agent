@@ -23,10 +23,10 @@
 | `sourcing.py` | 匹配依据、历史采购证据、异常、已有台账关联和一键采用资格 | `norm`、`match`、`candidates`、`bulk_vendor`、`verify` |
 | `lifecycle.py`、`batch_archive.py` | 常规保存、状态计算、逐字段审计、批量审核归档 | `phase`、`save`、`record`。批量归档单独锁定并批量写入，需同时覆盖测试 |
 | `extra_fields.py` | 扩展字段元数据、值的类型校验、权限、附件及 Link 选项 | `schema`、`parse`、`apply`、`bind`、`download` |
-| `native.py`、`native_auth.py` | 供 KnowWork 调用的采购方法和成员授权 | `METHODS`、`authorize`、`remember` |
+| `native.py`、`native_auth.py` | 旧版采购方法和成员授权 | `METHODS`、`authorize`、`remember` |
 | `dialog.py` | 采购核对卡、预览票据、按用户和会话区分回执 | `proposal`、`get_matches`、`issue`、`approve`、`flow` |
 | `www/syassistant.py`、`identity.py` | 普通成员登录票据与管理员授权 | `login_ticket`、`admin_gate`、`profile`，两种身份用途不同 |
-| `chat_history.py` | 查看旧版采购对话 | 新版历史从 KnowWork 读取 |
+| `chat_history.py` | 查看旧版采购对话 | 新版历史从 WeKnora 读取 |
 | `senyuan/doctype/`、`modules.txt`、`patches.txt` | 标准元数据、控制器、模块和迁移入口 | 实际业务模型在第二层 `senyuan` 中 |
 
 工作台的 `public/workbench.js` 从 `frontend/main.js` 打包。列表与筛选在 `tables/`、`filters/`，台账操作在 `ledger/`，扩展字段和导出在 `forms/`、`export/`。`public/dialog-1218.js` 仅供独立兼容页使用。修改工作台后按[构建说明](BUILD.md)更新生成文件并调整模板静态资源版本。
@@ -61,7 +61,7 @@ erDiagram
 1. 在隔离开发站的 Customize Form 选择 `SY Ledger`，加一个 `Data` 类型的 Custom Field。记下实际生成的字段名，例如 `custom_tracking_no`。
 2. 按需要勾选 In List View、In Standard Filter。检查字段是否隐藏、只读、受权限级别限制或启用了依赖条件。动态元数据只接受可读、非系统生成且通过 `schema()` 检查的字段。
 3. 刷新工作台，确认 `api.workspace` 返回 `extensions` 和行值 `ex_custom_tracking_no`。依次验证编辑、重新读取、筛选、导出及修改记录。导出还受 DocType 导出权限和 `report_hide` 影响，附件不随列表导出。
-4. 在 KnowWork 先调用 `senyuan.native.fields`，再用 `native.query` 的 `show` 或 `extension` 验证精确查询。已有技能的修改能力以实际工具和确认卡为准。
+4. 在 WeKnora 中用 query_procurement 的 fields 范围检查可见字段，使用 show 或 extension 核对查询结果。
 5. 这个 Custom Field 保存在站点数据库里。需要交给其他环境时，增加按字段名筛选的 fixtures 并在开发站导出，或通过版本化迁移创建。当前仓库尚未配置这些 fixtures。不要同时把同名字段又加到标准 JSON。新增必填字段前先安排老记录的回填和导入默认值。
 
 当前支持 Data、Date、Check、Select、Small Text、Text、Currency、Int、Float、Link、Attach。回写权限、类型校验和附件处理仍在后端。这个能力只为 `SY Ledger` 开发。
@@ -92,17 +92,9 @@ python3 -B -m unittest discover -s tests -v
 
 ### D. 增加一个技能，例如查延期风险
 
-先判断能否用现有 `native.query` 表达，能复用时优先增加示例和验收用例。需要新方法时，先在 Frappe 中定义权限、过滤、分页和返回字段，再决定是否加入 `native_auth.METHODS`。`agent.guard` 对整个本站的 `/api/v2/mcp` 生效。新方法须登记白名单，不要开放任意 DocType 和写入接口。
+首装使用 [WeKnora 技能目录](../extensions/weknora/skills)。三个入口为 sy-query、sy-import 和 sy-generate。分别对应查询工具、导入预览与确认、生成台账预览与确认。后续增加技能时在 scripts/provision.py 更新首装的技能清单、授权和助手提示。现有站点通过管理端审核与安装新版本，核对目标工作区及已选技能。
 
-| 业务 | 技能源码 | 目前的调用 |
-| --- | --- | --- |
-| 采购查询与字段解释 | [sy-query](../skills/sy-query/SKILL.md) | `senyuan.native.query` 和 `senyuan.native.fields` |
-| 导入采购计划 | [sy-import](../skills/sy-import/SKILL.md) | `senyuan.native.plan_import` 发起核对，附件由卡片读取 |
-| 生成采购台账 | [sy-generate](../skills/sy-generate/SKILL.md) | `senyuan.native.build_ledger` 返回候选与操作提议 |
-
-KnowWork 通过 `mcp__syfrappe__call_method` 调用业务方法。新增写入类能力还应定义草稿、预览、本人确认、一次性票据、提交复查和审计。现有对话桥仅接受 `receipts / offer / inspect / plans / plan / matches / preview / approve`。增加动作时需同步前端消息桥与 `dialog.flow`。模型本身不能提交确认。
-
-技能正文更新后，在测试工作区核对同名草稿，逐份导入并发布，检查启用状态和渠道授权。发布版本、测试结果和回滚版本要写入当次发布记录。`apps/procurement/skills/sy-query` 供旧版 `agent.ai_parse` 读取。KnowWork 技能源文件位于根目录的 `skills/`。
+若需要新工具，先在采购应用的 weknora.py 或复用业务服务校验身份、数据和权限。再更新 extensions/weknora/procurement_tools.py 的工具定义、连接器分发和审批要求。新增写入操作还要复核 scripts/wk_views.sql.in、单次凭据和写入审计。普通采购员不得获得管理员凭据。
 
 ## 4. 提交前至少复测
 
@@ -117,7 +109,7 @@ KnowWork 通过 `mcp__syfrappe__call_method` 调用业务方法。新增写入�
 
 以上是发布验收清单。离线测试仅覆盖其中一部分，涉及账号、数据库、模型和真实附件的场景需在隔离测试站使用模拟数据验证。
 
-## 采购任务卡维护说明
+## 旧 KnowWork 任务卡维护记录（仅供回退）
 
 入口位于 `extensions/knowwork/web/src`。KnowWork 原生会话承载文件和消息，采购扩展在同一个任务区域更新内容。采购工作台沿用自己的批量导入组件，推荐、校验、写入仍共用 Frappe 采购服务。
 

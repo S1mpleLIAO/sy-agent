@@ -33,6 +33,7 @@
 !/extensions/knowwork/LICENSE
 !/extensions/knowwork/NOTICE
 !/extensions/knowwork/upstream.lock.json
+!/extensions/knowwork/project.example.json
 !/extensions/knowwork/patches/
 !/extensions/knowwork/web/
 !/extensions/knowwork/server/
@@ -40,6 +41,15 @@
 # 运行站点、凭据和本机配置
 **/.env
 **/.env.*
+*.[Ee][Nn][Vv]
+*.[Ee][Nn][Vv].*
+**/login.txt
+**/clients.json
+**/managed-viewers.json
+**/admin/generated.json
+**/admin/administrator
+**/*.token
+**/.envrc.*
 **/env.local
 **/*.local
 **/*.local.*
@@ -197,3 +207,4 @@
 *.[Ss][Qq][Ll][Ii][Tt][Ee]*
 !/.env.example
 /.env
+!/scripts/wk_views.sql.in

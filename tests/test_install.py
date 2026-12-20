@@ -18,7 +18,7 @@ class InstallTest(unittest.TestCase):
     def setUp(self):
         self.temp=Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env=self.temp/'.env'
-        self.base='SY_SERVER_IP=127.0.0.2\nSY_CLIENT_IP=127.0.0.1\nKNOWWORK_ADMIN_EMAIL=admin@example.org\n'
+        self.base='SY_SERVER_IP=127.0.0.2\nSY_CLIENT_IP=127.0.0.1\nWEKNORA_ADMIN_EMAIL=admin@example.org\nDEEPSEEK_API_KEY=test\nSILICONFLOW_API_KEY=test\n'
         self.env.write_text(self.base)
 
     def test_literal_env_and_defaults(self):
@@ -26,11 +26,11 @@ class InstallTest(unittest.TestCase):
         parsed=installer.settings(self.env)
         self.assertEqual(parsed['SY_FRAPPE_PORT'],'18384')
         self.assertEqual(parsed['FRAPPE_ADMIN_PASSWORD'],'literal$(never_run)#ok')
-        self.assertFalse(parsed['DEEPSEEK_API_KEY'])
+        self.assertTrue(parsed['DEEPSEEK_API_KEY'])
 
     def test_bad_arguments(self):
-        for line in ['OTHER=x','SY_SERVER_IP=127.0.0.2','SY_PROJECT=../a','SY_FRAPPE_PORT=18385',
-                     'SY_KNOWWORK_PORT=0','SY_PROXY=file:///bin','SY_HOST_SUBNET=127.0.0.0/24']:
+        for line in ['OTHER=x','SY_SERVER_IP=127.0.0.2','SY_PROJECT=../a','SY_FRAPPE_PORT=18386',
+                     'SY_WEKNORA_PORT=0','SY_PROXY=file:///bin','SY_HOST_SUBNET=127.0.0.0/24']:
             with self.subTest(key=line.partition('=')[0]):
                 self.env.write_text(self.base+line+'\n')
                 with self.assertRaises(ValueError):
@@ -39,16 +39,15 @@ class InstallTest(unittest.TestCase):
     def test_refuse_unknown_site(self):
         (self.temp/'site_config.json').write_text('{}')
         with patch.object(installer,'SITE_DIR',self.temp),patch.object(installer,'META',self.temp/'unknown'), \
-             patch.object(installer,'info',return_value={}),patch.object(installer,'warm') as warm:
+             patch.object(installer,'info',return_value={}),patch.object(installer,'private_files') as warm:
             with self.assertRaisesRegex(ValueError,'已有站点'):
                 installer.ensure(self.temp)
             warm.assert_not_called()
 
     def test_ready_site_cannot_fall_through_to_bootstrap(self):
         with patch.object(installer,'info',return_value={'ready':True}), \
-             patch.object(installer,'check_site') as check,patch.object(installer,'private_files') as init:
+             patch.object(installer,'private_files') as init:
             installer.ensure(self.temp)
-            check.assert_called_once()
             init.assert_not_called()
 
     def test_fresh_build_before_live_compose_exists(self):
@@ -71,24 +70,56 @@ class InstallTest(unittest.TestCase):
                 installer.resources({'id':'new-owner'})
             create.assert_not_called()
 
-    def test_overlay_contains_all_source_images_and_isolated_names(self):
+    def test_isolated_images_and_compose(self):
+        import wk_stack as wk
         with patch.object(instance,'info',return_value={'project':'preview-suite'}):
-            result=images.overlay({'server':'example/server:src','host':'example/host:src','web':'example/web:src'})
-        for key in ('server','host','web'):
-            self.assertIn('example/'+key+':src',result)
-        self.assertIn('preview-suite-knowwork_pg-data',result)
-        self.assertNotIn('sy-knowwork_pg-data',result)
-        self.assertNotIn('/static:',result)
+            self.assertIn('preview-suite-weknora',wk.command())
+            for tag in [topology.image(),*wk.tags().values()]:
+                self.assertTrue(tag.startswith('preview-suite/'))
 
     def test_source_namespace_is_separate_from_private_runtime(self):
         with patch.object(instance,'info',return_value={'project':'sy-agent'}):
-            self.assertEqual(instance.names(),('sy-frappe_default','sy-login','sy-knowwork'))
+            self.assertEqual(instance.names(),('sy-frappe_default','sy-login','sy-weknora'))
         with patch.object(instance,'info',return_value={'project':'bad/name'}):
             with self.assertRaises(ValueError):instance.command()
 
-    def test_provider_not_registered_without_key(self):
-        from provision import models
+    def test_reject_missing_model_key(self):
+        self.env.write_text(self.base.replace('SILICONFLOW_API_KEY=test',''))
+        with self.assertRaisesRegex(ValueError,'密钥'):
+            installer.settings(self.env)
+
+    def test_fresh_does_not_use_retired_services(self):
+        import yaml
+        from wk_stack import WK_GROUP
+        template=yaml.safe_load((ROOT/'docker/weknora/compose.yaml.in').read_text())
+        self.assertEqual(set(template['services']),set(WK_GROUP))
+        self.assertFalse(any(s.get('ports') for s in template['services'].values()))
+        sockets=[k for k,s in template['services'].items() if '/var/run/docker.sock' in str(s.get('volumes'))]
+        self.assertEqual(sockets,['wk-skill-gate'])
+        for file in ['.env.example','scripts/installer.py','scripts/site_setup.py','scripts/provision.py','scripts/images.py']:
+            self.assertNotIn('knowwork',(ROOT/file).read_text().lower())
+
+    def test_missing_volume_blocks_existing_site(self):
+        import wk_stack
+        import subprocess
+        with patch.object(wk_stack.subprocess,'run',return_value=subprocess.CompletedProcess([],1)):
+            with self.assertRaisesRegex(ValueError,'数据卷'):
+                wk_stack.require_volumes()
+
+    def test_roles_approvals_and_skills(self):
+        import provision
+        self.assertEqual({k for k in provision.TOOLS if k.startswith('confirm_')},{'confirm_import','confirm_ledger'})
+        self.assertEqual(set(provision.SKILLS),{'sy-query','sy-import','sy-generate'})
+        for key in provision.SKILLS:self.assertTrue((ROOT/'extensions/weknora/skills'/key/'SKILL.md').is_file())
+        sql=(ROOT/'scripts/wk_views.sql.in').read_text()
+        for expr in ["p.resolved_by=p.user_id","p.response->>'approved'='true'","p.request->>'service_id'='{svc}'"]:
+            self.assertIn(expr,sql)
+
+    def test_redirect_never_follows_other_origin(self):
+        from wk_api import redirect
         from unittest.mock import Mock
-        api=Mock()
-        models(api,{'DEEPSEEK_API_KEY':''})
-        api.assert_not_called()
+        browser=Mock()
+        with patch('wk_api.info',return_value={'frappe':'http://a','weknora':'http://b'}):
+            with self.assertRaises(ValueError):
+                redirect(browser,'http://third.example.org/authorize')
+        browser.get.assert_not_called()

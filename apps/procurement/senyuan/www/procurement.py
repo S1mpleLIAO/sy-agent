@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 import frappe
 from senyuan.settings import integration
 from senyuan.access import check
@@ -12,18 +14,10 @@ def get_context(context):
     check()
     context.no_cache = 1
     cfg = integration()
-    context.sy_origin = cfg["knowwork"]
+    url = urlsplit(frappe.conf.get("sy_weknora_origin") or "")
+    context.sy_weknora = ""
+    if url.scheme in ("http", "https") and url.hostname and not url.username and not url.password:
+        context.sy_weknora = f"{url.scheme}://{url.netloc}/api/v1/auth/oidc/start"
     context.sy_upload = cfg["upload_mb"]
     context.csrf_token = frappe.sessions.get_csrf_token()
     frappe.local.flags.commit = True
-    context.sy_admin = frappe.session.user == "Administrator"
-    context.sy_channel = ""
-    if not cfg["assistant"]:
-        return
-    if context.sy_admin or "森远采购员" in frappe.get_roles():
-        from senyuan.www.syassistant import _config
-
-        try:
-            context.sy_channel = _config()["key"]
-        except (OSError, ValueError, KeyError):
-            frappe.log_error(title="采购助手配置不可用")

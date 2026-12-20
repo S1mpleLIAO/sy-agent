@@ -1,4 +1,14 @@
 {
-  "frappe": {"repo":"frappe/frappe","version":"16.66.0","revision":"e3c5247fffaa20697c84d6acbda7e3d493c01d21","sha256":"c1b20d4d20329fcaa6eb151991b4ee952a0542dc51ceed7d674c2576aa8bd725"},
-  "knowwork": {"repo":"knowflow-ai/KnowWork","version":"0.1.9","revision":"d08a4f91a9463d209fe786605b2bff55b5b23f5c","sha256":"5b8a32603e8fab7df78d8115a53124da7dd15894e9a29207f7617cabf14849f6"}
+  "frappe": {
+    "repo": "frappe/frappe",
+    "version": "16.66.0",
+    "revision": "e3c5247fffaa20697c84d6acbda7e3d493c01d21",
+    "sha256": "c1b20d4d20329fcaa6eb151991b4ee952a0542dc51ceed7d674c2576aa8bd725"
+  },
+  "weknora": {
+    "repo": "Tencent/WeKnora",
+    "version": "0.9.1",
+    "revision": "71c32af9273482e0dad013d0e3bea2f4d719516c",
+    "sha256": "1fc899e8388e905bbcbbeb5902ffadf1377aa3e23765c1b1a151bb02515b33a9"
+  }
 }

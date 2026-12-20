@@ -4,11 +4,12 @@ from pathlib import Path as P
 from urllib.parse import urlsplit
 def read(path):
     data=json.loads(P(path).read_text())
-    for k in ('frappe','knowwork'):
+    for k in ('frappe','weknora' if 'weknora' in data else 'knowwork'):
         u=urlsplit(data[k])
         if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.path or u.query or u.fragment or not re.fullmatch(r'[a-zA-Z0-9.-]+',u.hostname):raise ValueError(k)
         _=u.port
     if not (type(data['upload_mb'])==int and 1<=data['upload_mb']<=10 and type(data['assistant'])==bool):raise ValueError('upload/assistant')
+    if 'weknora' in data:return data
     if not data['mcp_url'].startswith('https://') or not data['mcp_url'].endswith('/api/v2/mcp'):raise ValueError('MCP URL')
     for key in ('workspace','channel','server','web_key','sso_provider','client'):
         if not re.fullmatch(r'[-~\w.]+',data[key]):raise ValueError(key)
@@ -20,7 +21,9 @@ def read(path):
 def render(path,target):
     data=read(path)
     target.mkdir(exist_ok=True,parents=True)
-    out={key:data[key] for key in ('frappe','knowwork','web_key','assistant','upload_mb','client')}
+    keys=('frappe','weknora','assistant','upload_mb') if 'weknora' in data else (
+        'frappe','knowwork','web_key','assistant','upload_mb','client')
+    out={key:data[key] for key in keys}
     proxy=os.environ.get("SY_HTTPS_PROXY", "")
     if proxy:
         u=urlsplit(proxy)
@@ -29,6 +32,7 @@ def render(path,target):
         out["https_proxy"]=proxy
     (target/'sy-settings.json').write_text(json.dumps(out,indent=2))
     (target/'sy-settings.json').chmod(0o600)
+    if 'weknora' in data:return
     mapping={key:data[key] for key in ('workspace','channel','server')}
     (target/'targets.json').write_text(json.dumps(dict(mapping,url=data['mcp_url']),indent=2))
     (target/'targets.json').chmod(0o644)

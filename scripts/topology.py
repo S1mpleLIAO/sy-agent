@@ -7,8 +7,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 def image():
+    from instance import project
     lock = json.loads((ROOT/'frameworks/versions.json').read_text())['frappe']
-    return f"sy-agent/frappe:source-{lock['version']}-{lock['revision'][:12]}"
+    return f"{project()}/frappe:source-{lock['version']}-{lock['revision'][:12]}"
 
 def compact(raw):
     doc = yaml.safe_load(raw)

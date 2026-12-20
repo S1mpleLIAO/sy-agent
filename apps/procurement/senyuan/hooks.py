@@ -8,4 +8,13 @@ app_home = '/procurement'
 before_install = 'senyuan.access.install_role'
 add_to_apps_screen = [dict(name=app_name,title=app_title,logo='/assets/senyuan/logo.svg',route=app_home,has_permission='senyuan.access.permitted',sequence_id=1)]
 
-before_request = ['senyuan.agent.guard']
+before_request = ['senyuan.weknora.early']
+auth_hooks = ['senyuan.weknora.late']
+
+doc_events = {
+    "User": {
+        "on_update": "senyuan.wk_membership.on_user_change",
+        "on_trash": "senyuan.wk_membership.on_user_change",
+        "after_rename": "senyuan.wk_membership.on_user_change",
+    }
+}

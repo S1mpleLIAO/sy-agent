@@ -2,8 +2,6 @@
 import json
 from pathlib import Path
 import sys
-import os
-import hashlib
 
 import frappe
 
@@ -34,26 +32,33 @@ try:
         if frappe.get_meta('Website Settings').has_field('disable_signup'):
             frappe.db.set_single_value('Website Settings','disable_signup',1)
         frappe.clear_cache()
-    elif op=='client':
-        app='森远 KnowWork 管理后台'
-        name=frappe.db.exists('OAuth Client',{'app_name':app})
-        if not name:
-            doc=frappe.get_doc(dict(doctype='OAuth Client',app_name=app,scopes='sy_knowwork_login',
-                grant_type='Authorization Code',response_type='Code',allowed_roles=[{'role':'System Manager'}],
-                skip_authorization=1,default_redirect_uri=cfg['callback'],redirect_uris=cfg['callback'],
-                token_endpoint_auth_method='Client Secret Post',client_secret=cfg['secret']))
-            doc.insert(ignore_permissions=True)
-            name=doc.name
-        client=frappe.get_doc('OAuth Client',name)
-        if client.client_secret!=cfg['secret'] or client.default_redirect_uri!=cfg['callback'] or not client.user_has_allowed_role('Administrator'):
-            raise ValueError('OAuth 客户端冲突')
-        print('SY_RESULT '+json.dumps({'client':name}))
-    elif op=='discovery':
-        tag=hashlib.sha256(cfg['token'].encode()).hexdigest()
-        if cfg['enable']:
-            frappe.cache.set_value('sy:discovery:'+tag,1,expires_in_sec=120)
-        else:
-            frappe.cache.delete_value('sy:discovery:'+tag)
+    elif op=='clients':
+        import secrets
+        t={}
+        callbacks=[('WeKnora 登录','openid','/api/v1/auth/oidc/callback'),
+                   ('WeKnora 采购工具','mcp','/api/v1/mcp-oauth/callback')]
+        for title,scope,path in callbacks:
+            cb=cfg['origin']+path
+            name=frappe.db.exists('OAuth Client',{'app_name':title})
+            if name:
+                doc=frappe.get_doc('OAuth Client',name)
+            else:
+                doc=frappe.get_doc(dict(doctype='OAuth Client',app_name=title,scopes=scope,
+                    grant_type='Authorization Code',response_type='Code',
+                    allowed_roles=[dict(role=k) for k in ('森远采购员','System Manager')],
+                    skip_authorization=1,default_redirect_uri=cb,redirect_uris=cb,
+                    token_endpoint_auth_method='Client Secret Post',client_secret=secrets.token_hex(28)))
+                doc.insert(ignore_permissions=True)
+            if doc.scopes!=scope or doc.default_redirect_uri!=cb or not doc.user_has_allowed_role('Administrator'):
+                raise ValueError('OAuth 客户端配置冲突')
+            t[scope]=[doc.client_id,doc.client_secret]
+        p=Path(frappe.get_site_path('private','wk-connector.json'))
+        if not p.exists():
+         p.write_text(json.dumps(dict(secret=secrets.token_hex(34),client=t['mcp'][0])))
+         p.chmod(0o600)
+        connector=json.loads(p.read_text())
+        assert connector['client']==t['mcp'][0]
+        print('SY_RESULT '+json.dumps(dict(t,shared=connector['secret'],email=frappe.db.get_value('User','Administrator','email'))))
     elif op=='verify':
         if not set(cfg['apps'])<=set(frappe.get_installed_apps()) or not frappe.is_setup_complete():
             raise ValueError('站点或应用初始化未完成')

@@ -9,8 +9,6 @@ import { findEntry, refine, datePreset, planView } from './filters/search.js';
 import { downloadExt, findExt } from './forms/extra-fields.js';
 import { tick, tickAll, move, drawList } from './tables/list.js';
 import { preview } from './plans/workbook.js';
-import './assistant/history.js';
-import './assistant/bridge.js';
 // Compatibility surface for the existing inline HTML actions. Module dependencies use imports.
 Object.assign(window, {
   render,

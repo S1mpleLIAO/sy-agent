@@ -22,10 +22,11 @@ def files():
 
 
 def check_ignore():
-    samples=['docs/notes.DoCx','docs/sample.DOC','docs/example.XLSX','docs/example.CSV','tests/exports/test.json','scripts/key.PEM',
+    samples=['config/guiji.env','extensions/weknora/proc.env','docker/test.ENV.bak','extensions/weknora/admin/login.txt',
+             'scripts/clients.json','tests/access.token','extensions/weknora/admin/generated.json','docs/notes.DoCx','docs/sample.DOC','docs/example.XLSX','docs/example.CSV','tests/exports/test.json','scripts/key.PEM',
              'apps/procurement/senyuan/sy-query-terms.json','docs/credentials.json','scripts/.sy-query-provider',
              'tests/site.db-wal','docs/export.jsonl','tests/sample.SQL.gz','docker/key.KEY','apps/procurement/senyuan/test.PDF',
-             'runtime/config/development.json','runtime/test','frameworks/frappe/setup.py','frameworks/knowwork/package.json','.env','config.local.json','apps/procurement/.env.production','frappe/state/sites/tmp',
+             'runtime/config/development.json','runtime/test','frameworks/frappe/setup.py','frameworks/weknora/go.mod','runtime/weknora/.env','runtime/weknora/admin/proc.env','frameworks/knowwork/package.json','.env','config.local.json','apps/procurement/.env.production','frappe/state/sites/tmp',
              'docs/sample.xlsx','docker/frappe/secrets/db_root','docker/frappe/sso/auth.key',
              'docker/knowwork/admin.json','extensions/knowwork/web/node_modules/dir/a.js',
              'apps/procurement/senyuan/private/file.txt','tests/sample.sql','docs/demo.pdf',
@@ -81,13 +82,11 @@ def scan(rel,paths):
 def main():
     paths=files()
     check_ignore()
-    required=['.env.example','manage','docker/dependencies.json','docker/frappe/Dockerfile','scripts/installer.py','scripts/images.py','scripts/provision.py','scripts/upstream.py','compose.yaml','frameworks/versions.json','README.md','.gitignore','config/project.example.json','extensions/knowwork/upstream.lock.json',
-        'extensions/knowwork/patches/web.patch','extensions/knowwork/patches/server.patch','extensions/knowwork/NOTICE','extensions/knowwork/LICENSE',
-        'docker/frappe/compose.yaml.in','apps/apps.json','scripts/app_registry.py','scripts/new_app.py','scripts/dev_mode.py','scripts/site_backup.py','docker/knowwork/sy-embed.conf','docker/knowwork/sy-proxy.yml',
-        'docker/knowwork/guard.py','extensions/knowwork/server/sy_kw/member.py','extensions/knowwork/web/src/index.ts',APP+'frontend/main.js',APP+'services/ledger.py',APP+'hooks.py', APP+'native_auth.py', APP+'agent.py',APP+'api.py',APP+'www/procurement.html',
+    required=['scripts/wk_api.py','scripts/wk_install.py','scripts/wk_views.sql.in','docker/weknora/compose.yaml.in','.env.example','manage','docker/dependencies.json','docker/frappe/Dockerfile','scripts/installer.py','scripts/images.py','scripts/provision.py','scripts/upstream.py','compose.yaml','frameworks/versions.json','README.md','.gitignore','config/project.example.json',
+        'docker/frappe/compose.yaml.in','apps/apps.json','scripts/app_registry.py','scripts/new_app.py','scripts/dev_mode.py','scripts/site_backup.py',
+        APP+'frontend/main.js',APP+'services/ledger.py',APP+'hooks.py', APP+'native_auth.py', APP+'agent.py',APP+'api.py',APP+'www/procurement.html',
         APP+'translations/zh.csv','apps/procurement/skills/sy-query/SKILL.md']
-    required.extend('docker/knowwork/'+kind+'.Dockerfile' for kind in ('host','server','web'))
-    required.extend(['docker/knowwork/group.yaml','scripts/build-web.sh','scripts/site_setup.py',
+    required.extend(['scripts/site_setup.py',
                      'scripts/instance.py','scripts/dotenv_sy.py','scripts/bootstrap_yaml.py','scripts/lifecycle.py'])
     from app_registry import check_app, git_rules, read_apps, render, validate_services
     apps=read_apps(ROOT/'apps')
@@ -106,7 +105,7 @@ def main():
         if path not in paths:failures.append('缺少交付文件 '+path)
     for line in (ROOT/'.env.example').read_text().splitlines():
         key,sep,value=line.partition('=')
-        if sep and key.strip() in {'FRAPPE_ADMIN_PASSWORD','KNOWWORK_ADMIN_EMAIL','KNOWWORK_ADMIN_PASSWORD','DEEPSEEK_API_KEY','SY_CLIENT_IP','SY_SERVER_IP','SY_PROXY'} and value.strip():
+        if sep and key.strip() in {'FRAPPE_ADMIN_PASSWORD','WEKNORA_ADMIN_EMAIL','WEKNORA_ADMIN_PASSWORD','SILICONFLOW_API_KEY','DEEPSEEK_API_KEY','SY_CLIENT_IP','SY_SERVER_IP','SY_PROXY'} and value.strip():
             failures.append('示例配置必须留空 '+key.strip())
     for path in paths:
         scan(path,paths)
@@ -117,15 +116,13 @@ def main():
         for f in d['fields']:
             if f['fieldtype'] in ['Link','Table'] and f.get('options','').startswith('SY ') and f['options'] not in names:
                 failures.append('未知的关联对象 '+f['options'])
-    lock=json.loads((ROOT/'extensions/knowwork/upstream.lock.json').read_text())
     touched=set()
-    for patch in ['server','web']:
-        delta=(ROOT/'extensions/knowwork/patches'/(patch+'.patch')).read_text()
-        touched.update(re.findall(r'^\+\+\+ b/(\S+)',delta,re.M))
-    if touched!=set(lock['base_files']):failures.append('补丁清单与上游锁不一致')
-    for dest,src in lock['shared'].items():
-        if src not in paths or 'extensions/knowwork/'+dest in paths:
-            failures.append('共享资源缺失或重复 '+src)
+    for path in ('scripts/wk_stack.py','docker/weknora/compile.sh','extensions/weknora/server.py',
+                 'extensions/weknora/ops/members.py','extensions/weknora/frame/start.js',
+                 APP+'frontend/assistant/weknora.js',APP+'wk_membership.py',APP+'weknora.py'):
+        if path not in paths:failures.append('缺少交付文件 '+path)
+    if 'knowwork' in (ROOT/'compose.yaml').read_text().lower():
+        failures.append('主服务仍引用旧助手')
     subprocess.run([sys.executable,'-B',str(ROOT/'scripts/schema.py'),'--check'],check=True)
     if failures:
         print(*failures,sep='\n')
