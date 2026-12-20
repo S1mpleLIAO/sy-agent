@@ -165,7 +165,7 @@ flowchart TB
 
 - [会话桥](apps/procurement/senyuan/dialog.py) 只允许当前浏览器会话提交。由 [草稿服务](apps/procurement/senyuan/services/dialog_drafts.py) 绑定账号、对话和版本。写入草稿、预览与确认均锁定同一行检查版本，确认后在同一事务内写回执并更新版本。取消也保留新的版本号，旧页面无法复活记录。
 - [同步逻辑](extensions/knowwork/web/src/useDraftSync.ts) 串行保存，标签页间仅通知变更。切回页面和定时检查会向服务端校验版本。出现冲突时旧页停止操作，点击“载入最新进度”查看最新结果。浏览器会话存储仅记录本标签页上次打开的会话编号，重新进入时用当前账号验证。
-- 老站点首次更新到包含此模型的版本时，先在项目根目录执行 `docker compose exec -T -u 1000 backend bench --site procurement.localhost reload-doc senyuan doctype sy_dialog_draft`，再执行 `./manage deploy`。新站安装应用时自动创建模型。更新前还没有保存到服务器的旧页面输入无法补回。
+- 老站点首次更新到包含此模型的版本时，先在项目根目录检查 `./manage status`。已开开发模式的站点再执行一次 `./manage dev-on`，给新增模型目录配置开发权限。随后执行 `docker compose exec -T -u 1000 backend bench --site procurement.localhost reload-doc senyuan doctype sy_dialog_draft`，再执行 `./manage deploy`。新站安装应用时自动创建模型。更新前还没有保存到服务器的旧页面输入无法补回。
 
 ## 二、项目目录与数据结构
 

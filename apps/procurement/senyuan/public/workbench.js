@@ -2131,7 +2131,7 @@ ${!pl && ui.section === 2 ? '<div id="pending-hint" class="notice"></div>' : ""}
   // frontend/assistant/bridge.js
   (() => {
     const host2 = kwOrigin;
-    const ops = /* @__PURE__ */ new Set(["receipts", "offer", "inspect", "plans", "plan", "matches", "preview", "approve"]);
+    const ops = /* @__PURE__ */ new Set(["draft_read", "draft_save", "draft_status", "receipts", "offer", "inspect", "plans", "plan", "matches", "preview", "approve"]);
     window.addEventListener("message", async (e) => {
       const frame = document.querySelector("#sy-chat .sy-box iframe");
       const m = e.data;
@@ -2143,6 +2143,7 @@ ${!pl && ui.section === 2 ? '<div id="pending-hint" class="notice"></div>' : ""}
           target.postMessage({ type: "sy:procurement:reply", id: m.id, ...data }, host2);
       };
       try {
+        const body = JSON.stringify({ action: m.action, thread: m.thread, data: m.data || {} });
         const response = await fetch("/api/method/senyuan.dialog.flow", {
           method: "POST",
           credentials: "same-origin",
@@ -2152,7 +2153,8 @@ ${!pl && ui.section === 2 ? '<div id="pending-hint" class="notice"></div>' : ""}
             "Content-Type": "application/json",
             "X-Frappe-CSRF-Token": document.querySelector("meta[name=csrf]").content
           },
-          body: JSON.stringify({ action: m.action, thread: m.thread, data: m.data || {} })
+          body,
+          keepalive: m.action === "draft_save" && new Blob([body]).size < 6e4
         });
         const v = await response.json().catch(() => ({}));
         if (!response.ok || !Object.hasOwn(v, "message")) {
@@ -2168,7 +2170,7 @@ ${!pl && ui.section === 2 ? '<div id="pending-hint" class="notice"></div>' : ""}
           return;
         }
         reply({ result: v.message });
-        if (m.action === "approve" && typeof sync === "function") {
+        if (m.action === "approve" && !v.message?.outdated && typeof sync === "function") {
           Promise.resolve(sync()).then(() => {
             if (typeof drawList === "function" && !document.querySelector("#dlg[open]")) drawList();
           }).catch(() => {
