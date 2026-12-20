@@ -20,6 +20,16 @@ async function check(browser, scenario) {
   page.setDefaultTimeout(8000)
   const offers = new Map(), events = [], matches = [], previews = [], approvals = [], errors = []
   page.on('pageerror', e => errors.push(e.message))
+  let version = 0, snapshot
+  if (scenario === 'resume' || scenario === 'conflict') {
+    version = 1
+    snapshot = { stage:'review', turn:'run-1', blocked:false, plans:[{
+      no:plans[0], rev:'v1', lines:[1,2,7].map(n => ({
+        n:String(n), rev:'a1', selected:n!==2, changed:true, rows:[{vendor:'样例丙',qty:'10'}],
+        link:'', reason:'', extension:{}, hasFiles:false,
+      })),
+    }] }
+  }
   let revision = 'v1'
   let releasePreview
   const heldPreview = new Promise(resolve => { releasePreview = resolve })
@@ -76,6 +86,13 @@ async function check(browser, scenario) {
         if (path.endsWith('login_ticket')) return ok('offline-ticket')
         if (path.endsWith('dialog.flow')) {
           const { action, data } = req.postDataJSON()
+          if (action === 'draft_read' || action === 'draft_status') return ok({version:String(version), snapshot})
+          if (['draft_save','preview','approve'].includes(action) && data.draftVersion!==String(version))
+            return ok({outdated:true})
+          if (action === 'draft_save') {
+            snapshot = data.snapshot
+            return ok({version:String(++version)})
+          }
           if (action === 'receipts') return ok(scenario === 'batch' ? [
             { kind:'batch_import', plans, plan:plans[0], ids:[], links:0, time:'12:00', turn:'run-1' }
           ] : [])
@@ -96,7 +113,7 @@ async function check(browser, scenario) {
           }
           if (action === 'approve') {
             approvals.push(data.ticket)
-            return ok({ kind:'generate', plan:plans[0], ids:['TZ-DEMO'], links:0, time:'12:01' })
+            return ok({ draftVersion:String(++version),kind:'generate', plan:plans[0], ids:['TZ-DEMO'], links:0, time:'12:01' })
           }
         }
         if (path.endsWith('/mcp')) return json({ result:{ structuredContent:{ result:{ identity:'mock', role:'采购员' } } } })
@@ -132,6 +149,26 @@ async function check(browser, scenario) {
       assert.equal(await confirm.count(),0, 'fresh workbook must enter import review first')
       assert.match(await card.innerText(),/YY-900002/)
       assert.deepEqual(matches,[])
+      return
+    }
+    if (scenario === 'resume' || scenario === 'conflict') {
+      await confirm.waitFor()
+      assert.deepEqual(scope(), [[plans[0],[1,7]]], 'restore selection before interpreting historical suggestions')
+      assert.equal(await card.getByLabel('第1行供应商1').inputValue(),'样例丙')
+      assert.equal(version,1, 'restoring must not invalidate another tab by itself')
+      if (scenario === 'conflict') {
+        version++
+        await confirm.click()
+        await button('载入最新进度').waitFor()
+        assert.equal(await confirm.count(),0)
+        assert.deepEqual(approvals,[])
+      } else {
+        await propose({ ...offer, operation:'add', numbers:[2] })
+        await confirm.waitFor()
+        assert.deepEqual(scope(),[[plans[0],[1,2,7]]])
+        assert.equal(previews.at(-1)[0].vendors['1'],'样例丙')
+        assert.equal(snapshot.turn,'run-2')
+      }
       return
     }
     if (scenario === 'replay') {
@@ -339,7 +376,7 @@ async function check(browser, scenario) {
   const browser = await chromium.launch({ headless:true, executablePath:'/usr/bin/chromium-headless-shell',
     args:['--disable-dev-shm-usage', '--disable-background-networking'] })
   try {
-    for (const scenario of ['attachment', 'all', 'replay', 'overlap', 'collapse', 'updated', 'empty', 'delta', 'legacy', 'batch', 'initial', 'stopped', 'late']) {
+    for (const scenario of ['resume','conflict','attachment', 'all', 'replay', 'overlap', 'collapse', 'updated', 'empty', 'delta', 'legacy', 'batch', 'initial', 'stopped', 'late']) {
       try {
         await check(browser, scenario)
         console.log('PASS chat scope', scenario)

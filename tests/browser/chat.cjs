@@ -12,7 +12,7 @@ const html=fs.readFileSync('/suite/procurement.html','utf8').replace(/{%.*?%}/g,
 const lines=[1,2,3].map(n=>({n,progress:'未生成',name:'模拟测试'+n,qty:'10件',unit:'件',remaining:'10',spec:n===1?'':'A',code:'WGQA',due:'2026-12-21',allocRev:'abc'}))
 const plan={no:'YY-900001',rev:'1',date:'2026-12-18',src:'液压',lines}
 const item={id:'att_fixture',filename:'测试.xlsx',inputName:'测试.xlsx',size:3,status:'ready',parseStatus:'none',digestStatus:'none'}
-const calls=[];let confirm=0
+const calls=[];let confirm=0, version=0
 await page.route('**/*',async r=>{
  const req=r.request(),url=new URL(req.url()),p=url.pathname
  const json=obj=>r.fulfill({json:obj})
@@ -28,6 +28,8 @@ await page.route('**/*',async r=>{
  if(p.endsWith('dialog.flow')){
     const {action,data}=req.postDataJSON();calls.push(action)
     const ok=message=>json({message})
+    if(action==='draft_read'||action==='draft_status')return ok({version:String(version)})
+    if(action==='draft_save')return ok({version:String(++version)})
     if(action==='receipts')return ok([])
     if(action==='inspect'){assert.equal(data.filedata,'YWJj');return ok({...plan,key:'file',pending:[],sheets:['计划','备货'],sheet:'计划'})}
     if(action==='plans')return ok([{name:plan.no,plan_date:plan.date,origin_label:plan.src}])
@@ -44,7 +46,7 @@ await page.route('**/*',async r=>{
     }
     if(action==='approve'){
       confirm++;assert.equal(data.ticket,confirm===1?'import':'final')
-      return ok({kind:confirm===1?'import':'generate',plan:plan.no,ids:confirm===1?[]:['TZ-A','TZ-B','TZ-C','TZ-SAME'],links:confirm===1?0:1,time:'12:00'})
+      return ok({draftVersion:String(++version),kind:confirm===1?'import':'generate',plan:plan.no,ids:confirm===1?[]:['TZ-A','TZ-B','TZ-C','TZ-SAME'],links:confirm===1?0:1,time:'12:00'})
     }
  }
  if(p.endsWith('/mcp'))return json({result:{structuredContent:{result:{identity:'mock',role:'采购员'}}}})

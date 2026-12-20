@@ -4,7 +4,7 @@ import { kwOrigin } from '../settings.js';
 // Accept only the active KnowWork member iframe. No session credentials leave this origin.
 (() => {
   const host = kwOrigin;
-  const ops = new Set(['receipts', 'offer', 'inspect', 'plans', 'plan', 'matches', 'preview', 'approve']);
+  const ops = new Set(['draft_read', 'draft_save', 'draft_status', 'receipts', 'offer', 'inspect', 'plans', 'plan', 'matches', 'preview', 'approve']);
   window.addEventListener('message', async (e) => {
     const frame = document.querySelector('#sy-chat .sy-box iframe');
     const m = e.data;
@@ -24,6 +24,7 @@ import { kwOrigin } from '../settings.js';
         target.postMessage({ type: 'sy:procurement:reply', id: m.id, ...data }, host);
     };
     try {
+      const body = JSON.stringify({ action: m.action, thread: m.thread, data: m.data || {} });
       const response = await fetch('/api/method/senyuan.dialog.flow', {
         method: 'POST',
         credentials: 'same-origin',
@@ -33,7 +34,8 @@ import { kwOrigin } from '../settings.js';
           'Content-Type': 'application/json',
           'X-Frappe-CSRF-Token': document.querySelector('meta[name=csrf]').content,
         },
-        body: JSON.stringify({ action: m.action, thread: m.thread, data: m.data || {} }),
+        body,
+        keepalive: m.action === 'draft_save' && new Blob([body]).size < 60000,
       });
       const v = await response.json().catch(() => ({}));
       if (!response.ok || !Object.hasOwn(v, 'message')) {
@@ -55,7 +57,7 @@ import { kwOrigin } from '../settings.js';
         return;
       }
       reply({ result: v.message });
-      if (m.action === 'approve' && typeof sync === 'function') {
+      if (m.action === 'approve' && !v.message?.outdated && typeof sync === 'function') {
         Promise.resolve(sync())
           .then(() => {
             if (typeof drawList === 'function' && !document.querySelector('#dlg[open]')) drawList();

@@ -10,6 +10,7 @@ from frappe.utils import now
 
 from senyuan import extra_fields as ex
 from senyuan.services import common as a
+from senyuan.services import dialog_drafts
 from senyuan.services.access import principal as sy_principal
 from senyuan.services.allocation import allocations as sy_allocations
 from senyuan.services.allocation import balance as sy_balance
@@ -134,6 +135,7 @@ def issue(d, thread):
             "dialog",
             dict(
                 thread=thread,
+                draftVersion=d.get("draftVersion"),
                 underlying=r["ticket"],
                 kind=kind,
                 plan=batches[0]["no"] if kind == "generate" else d.get("no", ""),
@@ -147,6 +149,7 @@ def issue(d, thread):
 def approve(d, thread):
     item = sy_take("dialog", d["ticket"])
     a.require(item["thread"] == thread, "请回到原对话核对")
+    a.require(item.get("draftVersion") == d.get("draftVersion"), "核对单已失效，请载入最新进度")
     sy_take("dialog", d["ticket"], True)
     result = sy_confirm(item["underlying"])
     receipt = dict(
@@ -218,8 +221,6 @@ def flow(action, thread, data=None):
         return get_plan(d["no"])
     if action == "matches":
         return get_matches(d)
-    if action == "preview":
-        return issue(d, thread)
-    if action == "approve":
-        return approve(d, thread)
+    if action in ("draft_read", "draft_status", "draft_save", "preview", "approve"):
+        return dialog_drafts.dispatch(action, thread, d, issue, approve)
     frappe.throw("不支持的操作")

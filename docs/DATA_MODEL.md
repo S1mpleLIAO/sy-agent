@@ -45,6 +45,17 @@
 | `original_name` | 文件名 | Data | — | — |
 | `remarks` | 备注 | Small Text | — | — |
 
+## SY Dialog Draft
+
+[模型定义](../apps/procurement/senyuan/senyuan/doctype/sy_dialog_draft/sy_dialog_draft.json) · [控制器](../apps/procurement/senyuan/senyuan/doctype/sy_dialog_draft/sy_dialog_draft.py) · 数据表 `tabSY Dialog Draft` · 主表 · 2 个字段
+
+命名规则为 `hash`。
+
+| 字段 | 业务名称 | 类型 | 选项或关联 | 属性 |
+|---|---|---|---|---|
+| `revision_id` | 核对版本 | Data | — | 必填 |
+| `draft_body` | 当前采购草稿 | Long Text | — | 必填 |
+
 ## SY Ledger
 
 [模型定义](../apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.json) · [控制器](../apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.py) · 数据表 `tabSY Ledger` · 主表 · 43 个字段

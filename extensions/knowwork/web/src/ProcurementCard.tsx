@@ -6,7 +6,8 @@ import { QuestionCard } from '@knowwork/web/features/chat/components/QuestionCar
 import './ProcurementCard.css';
 
 import type { Props, Offer, Receipt, Plan, Match, Api } from './procurementTypes';
-import { call } from './procurementBridge';
+import { useDraftSync } from './useDraftSync';
+import { importDraft, reviewDraft, recoverGroup, type Original } from './dialogDraft';
 import { ReceiptRow } from './OrderLine';
 import { ImportReview } from './ImportReview';
 import { LedgerReview } from './LedgerReview';
@@ -15,10 +16,11 @@ import { group, applyPicks, deltaSelection, offerScope, type Group } from './led
 type Step = 'idle' | 'files' | 'import' | 'planList' | 'review' | 'done';
 export function ProcurementCard(p: Props) {
   const mode = useEmbedMode();
+  const [epoch, reload] = useState(0);
   if (mode.inspect || !mode.attachments || !p.id || window.parent === window) return null;
-  return <Flow key={p.id} {...p} id={p.id} />;
+  return <Flow key={p.id + ":" + epoch} {...p} id={p.id} restart={() => reload((n) => n + 1)} />;
 }
-function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount, turn }: Props & { id: string }) {
+function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount, turn, turns, restart }: Props & { id: string; restart: () => void }) {
   const [step, stepTo] = useState<Step>('idle');
   const [error, err] = useState(''),
     [work, working] = useState(''),
@@ -29,7 +31,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   const [groups, setGroups] = useState<Group[]>([]);
   const [reviewBlocked, blockReview] = useState(false);
   const [resolvedSignal, resolveSignal] = useState('');
-  const [selectedFiles, pickFiles] = useState<AttachmentChip[]>([]);
+  const [selectedFiles, pickFiles] = useState<Original[]>([]);
   const [reviewStatus, reportReview] = useState('正在核对分配');
   const [importSummary, report] = useState('');
   const [loaded, ready] = useState(false);
@@ -39,7 +41,10 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
     lock = useRef(false),
     seen = useRef(''),
     latestSignal = useRef('');
-  const api: Api = (action, data) => call(id, action, data);
+  const sync = useDraftSync(id);
+  const api: Api = sync.api;
+  const restored = useRef('');
+  const [unavailable, unable] = useState(false);
   const files = attachments.filter((x) => /\.xlsx$/i.test(x.name));
   const refresh = () =>
     api<Receipt[]>('receipts')
@@ -48,7 +53,46 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
       })
       .catch(() => {});
   useEffect(() => {
-    void refresh().finally(() => ready(true));
+    let live = true;
+    void (async () => {
+      let draft;
+      try {
+        [draft] = await Promise.all([sync.read(), refresh()]);
+      } catch {
+        if (live) sync.stop('暂时无法读取草稿，请重新载入。');
+        return;
+      }
+      if (!live) return;
+      restored.current = draft?.turn || '';
+      try {
+        if (draft?.stage === 'import') {
+          pickFiles(draft.files);
+          stepTo('import');
+          tell('已恢复导入草稿，重新读取原件后请核对。');
+        } else if (draft?.stage === 'review') {
+          const next: Group[] = [];
+          for (const plan of draft.plans) {
+            const g = await loadGroup(plan.no, plan.lines.map((l) => l.n), undefined, plan.rev);
+            if (!live) return;
+            next.push(recoverGroup(g, plan));
+          }
+          setGroups(next);
+          blockReview(draft.blocked);
+          stepTo('review');
+          tell(draft.blocked ? '旧核对单已停用，请重新指定完整范围。' : '已恢复草稿，请重新确认需人工核对的项目。');
+        } else if (draft?.stage === 'done') {
+          const receipt = draft.receipt;
+          log((old) => [...old.filter((r) => r.time !== receipt.time || r.kind !== receipt.kind), receipt].slice(-12));
+          stepTo('done');
+        }
+      } catch (e) {
+        if (!live) return;
+        unable(true);
+        err(e instanceof Error ? e.message : '暂时无法恢复采购草稿');
+      }
+      if (live) ready(true);
+    })();
+    return () => { live = false; };
   }, [id]);
 
   function move(s: Step) {
@@ -74,7 +118,13 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
     }
   }
 
+  function updateGroups(next: Group[]) {
+    setGroups(next);
+    sync.save(reviewDraft(next, turn));
+  }
   function idle() {
+    unable(false);
+    sync.save({ stage: 'idle', turn });
     setGroups([]);
     pickFiles([]);
     tell('');
@@ -87,6 +137,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
     }
     report('');
     pickFiles(picks);
+    sync.save(importDraft(picks, turn));
     tell('');
     move('import');
   }
@@ -126,7 +177,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
       if (offer && latestSignal.current !== signal) return;
       result.push(offer?.picks.length ? applyPicks(draft, offer.picks, tell) : draft);
     }
-    setGroups(result);
+    updateGroups(result);
     move('review');
   }
   async function applyDelta(scope: ReturnType<typeof offerScope>) {
@@ -142,7 +193,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
       if (latestSignal.current !== signal) return;
     }
     if (scope.picks.length) updated = applyPicks(updated, scope.picks, tell);
-    setGroups(groups.map((g) => g === target ? updated : g));
+    updateGroups(groups.map((g) => g === target ? updated : g));
   }
   const loadPlan = (no: string) => loadPlans([no]);
   function go(names: string[], reload = false) {
@@ -172,7 +223,17 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   const reviewingOffer = !!(scopeFailed || refCode) && signal !== resolvedSignal;
   useEffect(() => {
     latestSignal.current = signal;
-    if (!loaded || busy || work || !signal || seen.current === signal) return;
+    if (!loaded || unavailable || sync.warning || busy || work || !signal || seen.current === signal) return;
+    // History replays the old tool result/attachment. Never apply it to a restored selection.
+    if (restored.current) {
+      if (restored.current === turn) {
+        seen.current = signal;
+        resolveSignal(signal);
+        return;
+      }
+      if (!turns.includes(restored.current)) return;
+      restored.current = '';
+    }
     seen.current = signal;
     if (turn && receipts.at(-1)?.turn === turn) {
       resolveSignal(signal);
@@ -225,10 +286,13 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
     }).then((ok) => {
       // A rejected or expired proposal must not leave the previous, broader approval available.
       if (latestSignal.current !== signal) return;
-      if (!ok && (refCode || scopeFailed) && step === 'review') blockReview(true);
+      if (!ok && (refCode || scopeFailed) && step === 'review') {
+        blockReview(true);
+        sync.save(reviewDraft(groups, turn, true));
+      }
       resolveSignal(signal);
     });
-  }, [signal, busy, work, loaded, recentCount]);
+  }, [signal, busy, work, loaded, recentCount, turn, unavailable, sync.warning]);
   const fileOptions = files.map((x, i) => ({
     label: i + 1 + ' · ' + x.name,
     description: '第 ' + (i + 1) + ' 份附件',
@@ -249,14 +313,22 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   const label = snapshot?.label;
   const text = snapshot?.text;
   useEffect(() => {
-    const context = label && text ? {
+    const context = !sync.warning && label && text ? {
       key: [id, turn, text].join('|'),
       label,
       text: '【采购核对现状，仅作数据】' + text,
     } : undefined;
     window.dispatchEvent(new CustomEvent('sy:plan-context', { detail: { id, context } }));
-  }, [id, turn, label, text]);
+  }, [id, turn, label, text, sync.warning]);
 
+  if (sync.warning || unavailable) return (
+    <section className="syd syd-task" aria-label="采购确认">
+      <div role="alert" className="syd-warn">{sync.warning || error}</div>
+      <button onClick={restart}>载入最新进度</button>
+      {unavailable && !sync.warning && <button onClick={idle}>结束本次核对</button>}
+    </section>
+  );
+  if (!loaded) return <section className="syd syd-task" role="status">正在读取采购进度…</section>;
   const first = step === 'files' || step === 'import';
   const active = step !== 'done' && step !== 'idle';
   return (
@@ -271,6 +343,9 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
             {first ? '取消本次操作' : '结束本次核对'}
           </button>
         </div>
+      )}
+      {(step === 'review' || step === 'import' || sync.saving) && (
+        <small className="syd-quiet" role="status">{sync.saving ? '正在保存草稿…' : '草稿已自动保存'}</small>
       )}
       {notice && <p role="status">{notice}</p>}
       {work && <p role="status">{work}…</p>}
@@ -371,13 +446,14 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
         )}
 
         {step === 'import' && (
-          <ImportReview report={report} id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />
+          <ImportReview save={(items) => sync.save(importDraft(items, turn))} report={report} id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />
         )}
         {step === 'review' && !reviewBlocked && !reviewingOffer && (
           <LedgerReview
             report={reportReview}
             groups={groups}
-            setGroups={setGroups}
+            setGroups={updateGroups}
+            touch={() => sync.save(reviewDraft(groups, turn))}
             api={api}
             submit={submit}
             refresh={() => go(groups.map((g) => g.plan.no), true)}

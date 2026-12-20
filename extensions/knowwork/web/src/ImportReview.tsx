@@ -1,3 +1,4 @@
+import type { Original } from './dialogDraft';
 import { field } from './reviewContext';
 import { useEffect, useState } from 'react';
 import type { AttachmentChip } from '@knowwork/web/api/attachments';
@@ -17,7 +18,8 @@ type Entry = {
 };
 type Props = {
   id: string;
-  files: AttachmentChip[];
+  files: Original[];
+  save: (files: Original[]) => void;
   api: Api;
   submit: Submit;
   report: (summary: string) => void;
@@ -35,7 +37,7 @@ function valid(e: Entry) {
 function initial(file: AttachmentChip): Entry {
   return { file, meta: { no: '', date: '', src: '' }, skip: false, ack: false };
 }
-export function ImportReview({ report, id, files, api, submit, existing }: Props) {
+export function ImportReview({ report, id, files, api, submit, existing, save }: Props) {
   const batch = files.length > 1;
   const [entries, set] = useState<Entry[]>([]);
   const [busy, read] = useState('正在识别采购计划');
@@ -63,7 +65,8 @@ export function ImportReview({ report, id, files, api, submit, existing }: Props
       for (const f of files) {
         if (!live) return;
         read('正在识别采购计划 ' + (next.length + 1) + ' / ' + files.length);
-        next.push(await inspect(f));
+        const entry = await inspect(f, f.sheet);
+        next.push({ ...entry, meta: f.meta || entry.meta, skip: !!f.skip });
       }
       if (live) {
         set(next);
@@ -76,7 +79,9 @@ export function ImportReview({ report, id, files, api, submit, existing }: Props
   }, [files, id]);
   const active = entries.filter((e) => !e.skip);
   function patch(i: number, p: Partial<Entry>) {
-    set((prev) => prev.map((e, j) => (i === j ? { ...e, ...p } : e)));
+    const next = entries.map((e, j) => (i === j ? { ...e, ...p } : e));
+    set(next);
+    save(next.map(({ file, meta, book, skip }) => ({ ...file, meta, sheet: book?.sheet, skip })));
   }
   async function switchSheet(i: number, e: Entry, sheet: string) {
     read('正在读取工作表');

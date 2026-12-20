@@ -12,8 +12,9 @@ type Props = {
   api: Api;
   submit: Submit;
   refresh: () => void;
+  touch: () => void;
 };
-export function LedgerReview({ report, groups, setGroups, api, submit, refresh }: Props) {
+export function LedgerReview({ report, groups, setGroups, api, submit, refresh, touch }: Props) {
   const [all, expand] = useState(false);
   const [accepted, accept] = useState<Group[]>();
   const [inspect, view] = useState(false);
@@ -182,7 +183,7 @@ export function LedgerReview({ report, groups, setGroups, api, submit, refresh }
           <input
             type="checkbox"
             checked={add}
-            onChange={(e) => accept(e.target.checked ? groups : undefined)}
+            onChange={(e) => { touch(); accept(e.target.checked ? groups : undefined); }}
           />
           确认新增供应商　{names.join('、')}
         </label>

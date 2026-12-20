@@ -229,6 +229,12 @@ class DialogBatch(unittest.TestCase):
         self.assertEqual(receipt["links"], 1)
         self.assertEqual(len(receipt["ids"]), 2)
 
+    def test_old_ticket_cannot_be_relabelled_with_current_version(self):
+        ticket = dialog.issue(dict(self.data, draftVersion='earlier'), "original")
+        with self.assertRaisesRegex(ValueError, "失效"):
+            dialog.approve(dict(ticket, draftVersion='latest'), "original")
+        self.commit.assert_not_called()
+
     def test_limit_plans(self):
         for batches in [[], self.data["batches"] * 6]:
             with self.assertRaises(ValueError):

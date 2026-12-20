@@ -7,6 +7,7 @@ export type Props = {
   busy: boolean;
   latest: boolean;
   recentCount?: number;
+  turns: readonly string[];
   turn?: string;
 };
 export type Line = {
@@ -70,6 +71,7 @@ export type Match = { matches: Candidate[]; suppliers: string[]; fields: Field[]
 export type Part = { vendor: string; qty: string };
 export type Draft = {
   bulk?: boolean;
+  reattach?: boolean;
   rows: Part[];
   link: string;
   review: boolean;

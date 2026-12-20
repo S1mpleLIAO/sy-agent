@@ -85,6 +85,7 @@ export function OrderLine({
       <div className="syd-quiet">
         {l.spec || '未填规格'}　{l.code || '未填编码'}　{l.due || '未填交期'}　{l.note}
       </div>
+      {d.reattach && <p className="syd-warn">请重新选择本行补充附件。<button onClick={() => patch({ reattach: false })}>本次不附带</button></p>}
       {(c.flags.length > 0 || !!c.review) && (
         <div className="syd-warn">
           <details>
@@ -261,7 +262,7 @@ export function OrderLine({
                           const files = { ...d.files };
                           if (e.target.files?.[0]) files[f.key] = e.target.files[0];
                           else delete files[f.key];
-                          patch({ files });
+                          patch({ files, reattach: false });
                         }}
                       />
                     ) : f.type === 'Check' ? (

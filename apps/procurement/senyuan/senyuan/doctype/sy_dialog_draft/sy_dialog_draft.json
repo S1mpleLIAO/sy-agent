@@ -1,0 +1,38 @@
+{
+  "doctype": "DocType",
+  "name": "SY Dialog Draft",
+  "module": "Senyuan",
+  "engine": "InnoDB",
+  "creation": "2026-12-20 12:30:00",
+  "modified": "2026-12-20 12:30:00",
+  "modified_by": "Administrator",
+  "owner": "Administrator",
+  "istable": 0,
+  "autoname": "hash",
+  "track_changes": 0,
+  "allow_rename": 0,
+  "field_order": [
+    "revision_id",
+    "draft_body"
+  ],
+  "fields": [
+    {
+      "fieldname": "revision_id",
+      "fieldtype": "Data",
+      "label": "核对版本",
+      "reqd": 1
+    },
+    {
+      "fieldname": "draft_body",
+      "fieldtype": "Long Text",
+      "label": "当前采购草稿",
+      "reqd": 1
+    }
+  ],
+  "permissions": [],
+  "links": [],
+  "actions": [],
+  "states": [],
+  "sort_field": "creation",
+  "sort_order": "DESC"
+}

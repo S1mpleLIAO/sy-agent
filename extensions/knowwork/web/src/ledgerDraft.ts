@@ -52,7 +52,7 @@ export function offerScope({ no, numbers, picks, adjustOnly, rev, operation }: O
   return { no, rev, picks, operation: op, numbers: requested.length ? requested : undefined };
 }
 
-// The browser holds the live draft, including edits the model has never made.
+// Apply deltas to the current review, including restored edits the model has never made.
 export function deltaSelection(g: Group, op: 'add' | 'remove', numbers: string[]) {
   const chosen = new Set(g.selected);
   for (const n of numbers) {
@@ -131,7 +131,7 @@ export function pending(g: Group, c: Candidate) {
     d = g.drafts[k]!;
   if (((c.review || c.flags.length) && !d.review) || (c.possible.length && !d.checked)) return true;
   if (d.link) return !d.checked || !c.possible.some((p) => p.id === d.link && !p.blocked);
-  if (!d.rows.length || d.rows.some((r) => !r.vendor.trim() || !(Number(r.qty) > 0))) return true;
+  if (d.reattach || !d.rows.length || d.rows.some((r) => !r.vendor.trim() || !(Number(r.qty) > 0))) return true;
   const amount = g.plan.lines.find((l) => String(l.n) === k)!.remaining;
   const delta = Math.round((d.rows.reduce((n, r) => n + Number(r.qty), 0) - Number(amount)) * 1e6);
   if ((delta && !d.reason.trim()) || (delta > 0 && !d.over)) return true;

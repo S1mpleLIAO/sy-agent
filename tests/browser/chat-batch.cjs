@@ -31,7 +31,7 @@ function checked(d){
  assert.equal(d.files[0].date,'2026-12-19')
  return {ticket:'multi',count:2,lineCount:2,rows:d.files.map((x,i)=>({...x,filename:items[i].filename,sheet:i===1?'需求':'计划',count:1,pending:0,reason:i===2?'已有计划 YY-703，不会覆盖':'',changes:i===2?['数量有变化']:[]}))}
 }
-const calls=[];let confirm=0
+const calls=[];let confirm=0, version=0
 await page.route('**/*',async r=>{
  const req=r.request(),url=new URL(req.url()),p=url.pathname
  const json=obj=>r.fulfill({json:obj})
@@ -47,6 +47,8 @@ await page.route('**/*',async r=>{
  if(p.endsWith('dialog.flow')){
     const {action,data}=req.postDataJSON();calls.push(action)
     const ok=message=>json({message})
+    if(action==='draft_read'||action==='draft_status')return ok({version:String(version)})
+    if(action==='draft_save')return ok({version:String(++version)})
     if(action==='receipts')return ok([])
     if(action==='inspect')return ok(parsed(data))
     if(action==='matches')return ok({fields:[],suppliers:['模拟甲'],matches:lines.map(({n})=>({n,bulkVendor:'模拟甲',review:'',flags:[],possible:[],options:[]}))})
@@ -59,7 +61,7 @@ await page.route('**/*',async r=>{
     if(action==='approve'){
       confirm++
       assert.equal(data.ticket,confirm===1?'multi':'second')
-      return ok({kind:confirm===1?'batch_import':'generate',plans:accepted,plan:accepted[0],ids:confirm===1?[]:['1','2','3','4','5','6'],links:0,time:'12:00'})
+      return ok({draftVersion:String(++version),kind:confirm===1?'batch_import':'generate',plans:accepted,plan:accepted[0],ids:confirm===1?[]:['1','2','3','4','5','6'],links:0,time:'12:00'})
     }
     if(action==='plan')return ok({...plan,no:data.no})
 
