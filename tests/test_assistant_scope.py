@@ -150,3 +150,51 @@ class AssistantScope(unittest.TestCase):
                     self.generate({"no": self.plan.name, **case})
                 self.assertFalse(self.offers)
                 self.candidates.assert_not_called()
+
+    def test_explicit_operations_distinguish_range_and_supplier_intent(self):
+        for operation, args, affected in [
+            ("add", dict(numbers=[2], assignments=[self.pick]), [2]),
+            ("remove", dict(numbers=[7]), [7]),
+            ("replace", dict(numbers=[7, 1]), [1, 7]),
+            ("assign", dict(assignments=[self.pick]), [2]),
+        ]:
+            with self.subTest(operation=operation):
+                response = self.generate(dict(no=self.plan.name, operation=operation, **args))
+                offer = self.offer(response)
+                self.assertEqual(offer.get("operation"), operation)
+                self.assertEqual(offer["numbers"], affected)
+                self.assertEqual(response["affected"], affected)
+                self.assertNotIn("ticket", response)
+                self.assertEqual(offer["adjustOnly"], operation == "assign")
+                if operation == "remove":
+                    self.assertEqual(response["first"], [])
+                    self.assertFalse(offer["picks"])
+
+    def test_bad_deltas_never_turn_into_full_plan(self):
+        for change in (
+            dict(operation="add"), dict(operation="add", numbers=[]),
+            dict(operation="remove", numbers=[2], assignments=[self.pick]),
+            dict(operation="assign", numbers=[1], assignments=[self.pick]),
+            dict(operation="assign"), dict(operation="replace"),
+            dict(operation="remove", numbers=[12]), dict(operation="add", numbers=[False]),
+            dict(operation="remove", numbers=["02"]), dict(operation="other", numbers=[2]),
+            dict(operation="add", numbers=[7], assignments=[self.pick]),
+            dict(operation=None, numbers=[1]),
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.generate(dict(no=self.plan.name, **change))
+        self.assertFalse(self.offers)
+
+    def test_add_cannot_silently_skip_an_already_consumed_line(self):
+        self.allocate(10)
+        with self.assertRaises(ValueError):
+            self.generate(dict(no=self.plan.name, operation="add", numbers=[1, 2]))
+        self.assertFalse(self.offers)
+
+    def test_import_without_plan_number_waits_for_the_embedded_workbook(self):
+        from senyuan.native import plan_import
+        res = plan_import({})
+        self.assertEqual(self.offer(res)["kind"], "import")
+        self.assertEqual(res.get("stage"), "awaiting_workbook_review")
+        self.assertNotIn("existing", res)
+        self.assertNotIn("plan", res)

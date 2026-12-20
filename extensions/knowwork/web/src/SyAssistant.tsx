@@ -189,6 +189,7 @@ export function SyAssistant({ config, latest }: Props) {
   }, [compact, drawer]);
   function choose(id?: string) {
     if (proc && locked) return;
+    if (!id || id !== generalId) setCtx(undefined);
     if (proc && !id) {
       setProc(false);
       setGeneralId(undefined);

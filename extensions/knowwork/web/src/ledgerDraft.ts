@@ -31,12 +31,16 @@ export function rows(g: Group) {
   return g.choices.matches.filter((c) => picked.has(String(c.n)));
 }
 // Older cached assignment-only offers have picks but an empty numbers list.
-export function offerScope({ no, numbers, picks, adjustOnly, rev }: Offer) {
+export function offerScope({ no, numbers, picks, adjustOnly, rev, operation }: Offer) {
   if (!Array.isArray(numbers) || !Array.isArray(picks)) throw Error('核对单不完整，请重新指定范围');
   const assigned = picks.map((p) => p.line);
   const requested = numbers.length ? numbers.map(String) : assigned;
-  const edit = adjustOnly ?? (!numbers.length && !!assigned.length);
+  const op = operation || ((adjustOnly ?? (!numbers.length && !!assigned.length)) ? 'assign' : 'replace');
+  const edit = op === 'assign';
   if (
+    !['add', 'remove', 'assign', 'replace'].includes(op) ||
+    ((op === 'add' || op === 'remove') && !numbers.length) ||
+    (op === 'remove' && assigned.length > 0) ||
     (requested.length && !no) ||
     requested.some((k) => !/^[1-9][0-9]*$/.test(k)) ||
     new Set(requested).size !== requested.length ||
@@ -45,7 +49,17 @@ export function offerScope({ no, numbers, picks, adjustOnly, rev }: Offer) {
     (edit && (!assigned.length || assigned.length !== requested.length))
   )
     throw Error('指定行与分配范围不符，请重新核对');
-  return { no, rev, picks, adjustOnly: edit, numbers: requested.length ? requested : undefined };
+  return { no, rev, picks, operation: op, numbers: requested.length ? requested : undefined };
+}
+
+// The browser holds the live draft, including edits the model has never made.
+export function deltaSelection(g: Group, op: 'add' | 'remove', numbers: string[]) {
+  const chosen = new Set(g.selected);
+  for (const n of numbers) {
+    if (op === 'add') chosen.add(n);
+    else if (!chosen.delete(n)) throw Error('要移除的行未选中，请重新指定范围');
+  }
+  return [...chosen];
 }
 
 export function applyPicks(g: Group, picks: Pick[], tell: (text: string) => void): Group {
@@ -76,7 +90,9 @@ export function applyPicks(g: Group, picks: Pick[], tell: (text: string) => void
       reason: '',
       rows: link
         ? d.rows
-        : p.rows.map((r) => ({ ...r, qty: r.qty || (p.rows.length === 1 ? l.remaining : '') })),
+        : p.rows.map((r) => ({ ...r, qty: r.qty || (p.rows.length === 1
+            ? (d.rows.length === 1 ? d.rows[0]!.qty : l.remaining)
+            : '') })),
     };
   }
   tell('助手已将建议填入草稿，请核对后再确认。');

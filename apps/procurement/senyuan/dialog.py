@@ -64,12 +64,15 @@ def proposal_picks(assignments):
     return picks
 
 
-def proposal(kind, no="", numbers=None, picks=None, *, adjust_only=False, rev=""):
+def proposal(kind, no="", numbers=None, picks=None, *, adjust_only=False, rev="", operation=""):
     # An untrusted model can suggest selections only. It cannot vouch for exceptions or commit.
     ref = secrets.token_hex(8)
     frappe.cache.set_value(
         cache_name("offer", ref),
-        dict(kind=kind, no=no, numbers=numbers or [], picks=picks or [], adjustOnly=adjust_only, rev=rev),
+        dict(
+            kind=kind, no=no, numbers=numbers or [], picks=picks or [],
+            adjustOnly=adjust_only, rev=rev, operation=operation,
+        ),
         expires_in_sec=1800,
     )
     return dict(card="SYD-" + ref, submitted=False)

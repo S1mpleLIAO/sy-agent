@@ -50,6 +50,7 @@ async function check(browser, scenario) {
   const card = f.locator('.syd')
   const button = name => card.getByRole('button', { name, exact:true }).first()
   const confirm = button('确认生成台账')
+  const isPreview = req => req.url().endsWith('dialog.flow') && req.postDataJSON().action === 'preview'
   const scope = () => previews.at(-1).map(b => [b.no, b.numbers])
   async function propose(proposal) {
     const ref = reply(proposal)
@@ -140,7 +141,6 @@ async function check(browser, scenario) {
       return
     }
     if (scenario === 'late') {
-      const isPreview = req => req.url().endsWith('dialog.flow') && req.postDataJSON().action === 'preview'
       await page.waitForRequest(isPreview)
       reply(undefined, 'build_ledger')
       await f.getByText('答复第2轮', { exact:true }).waitFor()
@@ -163,6 +163,12 @@ async function check(browser, scenario) {
       await confirm.waitFor()
       assert.deepEqual(scope(), [[plans[0], [2, 7]], [plans[1], [1, 2, 7]]])
       assert.deepEqual(previews.at(-1)[0].vendors, { 2:'样例乙', 7:'样例丙' })
+      await propose({ ...offer, operation:'add', numbers:[1] })
+      await confirm.waitFor()
+      assert.deepEqual(scope(), [[plans[0],[1,2,7]], [plans[1],[1,2,7]]])
+      await propose({ ...offer, operation:'remove', numbers:[1] })
+      await confirm.waitFor()
+      assert.deepEqual(scope(), [[plans[0],[2,7]], [plans[1],[1,2,7]]])
       await propose({ ...offer, numbers:[2, 7], picks:[pick] })
       await confirm.waitFor()
       assert.deepEqual(scope(), [[plans[0], [2, 7]]], 'an assignment with explicit scope must exclude the other plan')
@@ -177,6 +183,49 @@ async function check(browser, scenario) {
       assert.deepEqual(matches, [[plans[0], [2]]], 'first proposal must only request the assigned line')
       assert.deepEqual(scope(), [[plans[0], [2]]])
       assert.equal(await card.getByLabel('第2行供应商1').inputValue(), '样例乙')
+      if (scenario === 'delta') {
+        const extra = { line:'7', rows:[{vendor:'样例丙',qty:''}], link:'' }
+        await propose({ ...offer, operation:'add', numbers:[7], picks:[extra] })
+        await confirm.waitFor()
+        assert.deepEqual(scope(), [[plans[0], [2,7]]], 'adding a row must retain the original selection')
+        assert.deepEqual(previews.at(-1)[0].vendors, {2:'样例乙',7:'样例丙'})
+        await card.getByLabel('第2行供应商1').fill('样例甲')
+        await confirm.waitFor()
+        const context = f.locator('.kw-chat-context')
+        await context.waitFor()
+        assert.match(await context.innerText(), /2 条/)
+        // Observe the actual native follow-up request, including unsaved manual edits.
+        const request = page.waitForRequest(r => r.url().endsWith('/messages') && r.method()==='POST')
+        await composer.fill('核对一下当前范围')
+        await composer.press('Enter')
+        const sent = (await request).postData()
+        assert.match(sent,/样例甲/)
+        assert.match(sent,/样例丙/)
+        assert.doesNotMatch(sent,/样例乙|preview-|allocRev/)
+        reply(undefined, 'query')
+        await f.getByText('答复第3轮',{exact:true}).waitFor()
+        const split = { line:'7', rows:[{vendor:'样例甲',qty:'4'},{vendor:'样例乙',qty:'6'}],link:'' }
+        await propose({...initial, operation:'assign', numbers:[7], picks:[split]})
+        await confirm.waitFor()
+        assert.deepEqual(scope(),[[plans[0],[2,7]]])
+        assert.equal(previews.at(-1)[0].vendors[2],'样例甲')
+        await propose({...offer,operation:'remove',numbers:[2]})
+        await confirm.waitFor()
+        assert.deepEqual(scope(),[[plans[0],[7]]])
+        assert.deepEqual(previews.at(-1)[0].parts['7'].rows.map(x=>[x.vendor,String(x.qty)]),[['样例甲','4'],['样例乙','6']])
+        await propose({...offer,operation:'remove',numbers:[7]})
+        assert.equal(await confirm.count(),0,'last removal must not select all')
+        assert.match(await card.innerText(),/没有选中/)
+        await propose({...offer,operation:'add',numbers:[7],picks:[extra]})
+        await confirm.waitFor()
+        assert.deepEqual(scope(),[[plans[0],[7]]])
+        await propose({...initial,operation:'assign'})
+        await card.getByRole('alert').waitFor()
+        assert.equal(await confirm.count(),0,'supplier edits cannot add an unselected line')
+        assert.deepEqual(approvals,[])
+        assert.deepEqual(errors,[])
+        return
+      }
       if (scenario === 'legacy') {
         assert.deepEqual(approvals, [])
         assert.deepEqual(errors, [])
@@ -185,7 +234,10 @@ async function check(browser, scenario) {
       if (scenario === 'initial') {
         await button('查看或调整全部（1）').click()
         await card.getByText('重新加载计划', { exact:true }).click()
+        // The old button may still be visible until the fresh plan arrives.
+        const reloaded = page.waitForResponse(res => isPreview(res.request()))
         await button('重新匹配供应商').click()
+        await reloaded
         await confirm.waitFor()
         assert.deepEqual(matches.at(-1), [plans[0], [2]], 'reload must preserve scope')
       }
@@ -225,7 +277,7 @@ async function check(browser, scenario) {
   const browser = await chromium.launch({ headless:true, executablePath:'/usr/bin/chromium-headless-shell',
     args:['--disable-dev-shm-usage', '--disable-background-networking'] })
   try {
-    for (const scenario of ['legacy', 'batch', 'initial', 'stopped', 'late']) {
+    for (const scenario of ['delta', 'legacy', 'batch', 'initial', 'stopped', 'late']) {
       try {
         await check(browser, scenario)
         console.log('PASS chat scope', scenario)

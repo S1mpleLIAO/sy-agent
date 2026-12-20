@@ -81,7 +81,9 @@ export type Draft = {
   files: Record<string, File>;
 };
 export type Pick = { line: string; rows: Part[]; link: string };
+export type Operation = 'replace' | 'add' | 'remove' | 'assign';
 export type Offer = {
+  operation?: Operation;
   kind?: string;
   no?: string;
   rev?: string;

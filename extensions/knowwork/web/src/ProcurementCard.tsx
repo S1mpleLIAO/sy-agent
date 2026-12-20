@@ -1,3 +1,4 @@
+import { ledgerContext, receiptContext } from './reviewContext';
 import { useRef, useState, useEffect } from 'react';
 import type { AttachmentChip } from '@knowwork/web/api/attachments';
 import { useEmbedMode } from '@knowwork/web/features/embed/embedMode';
@@ -9,7 +10,7 @@ import { call } from './procurementBridge';
 import { ReceiptRow } from './OrderLine';
 import { ImportReview } from './ImportReview';
 import { LedgerReview } from './LedgerReview';
-import { group, applyPicks, offerScope, type Group } from './ledgerDraft';
+import { group, applyPicks, deltaSelection, offerScope, type Group } from './ledgerDraft';
 
 type Step = 'idle' | 'files' | 'import' | 'planList' | 'review' | 'done';
 export function ProcurementCard(p: Props) {
@@ -29,6 +30,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   const [reviewBlocked, blockReview] = useState(false);
   const [resolvedSignal, resolveSignal] = useState('');
   const [selectedFiles, pickFiles] = useState<AttachmentChip[]>([]);
+  const [importSummary, report] = useState('');
   const [loaded, ready] = useState(false);
   const [filter, filterBy] = useState('');
   const [fileSeq, renew] = useState(1);
@@ -82,6 +84,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
       err('每次请选择 1 至 10 份采购计划');
       return;
     }
+    report('');
     pickFiles(picks);
     tell('');
     move('import');
@@ -94,30 +97,46 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
     move('planList');
   }
 
+  async function loadGroup(no: string, numbers?: string[], previous?: Group, rev?: string) {
+    const plan = await api<Plan>('plan', { no });
+    if (plan.no !== no || (rev && rev !== plan.rev) || (previous && previous.plan.rev !== plan.rev))
+      throw Error('采购计划已变更，请重新指定生成范围');
+    const filter = numbers && new Set(numbers);
+    const selected = plan.lines
+      .filter((l) => Number(l.remaining) > 0 && (!filter || filter.has(String(l.n))))
+      .map((l) => String(l.n));
+    if (filter && filter.size !== selected.length)
+      throw Error('指定行有已完成或不存在的需求，请核对计划行号');
+    const match = selected.length
+      ? await api<Match>('matches', { no: plan.no, rev: plan.rev, numbers: selected.map(Number) })
+      : { matches: [], suppliers: [], fields: [] };
+    return group(plan, match, selected, previous);
+  }
   async function loadPlans(names: string[], offer?: ReturnType<typeof offerScope>, reload = false) {
     if (!names.length || names.length > 10) throw Error('请选择 1 至 10 份计划');
     const result: Group[] = [];
     for (const no of names) {
-      const plan = await api<Plan>('plan', { no });
-      if (plan.no !== no || (offer?.rev && offer.rev !== plan.rev))
-        throw Error('采购计划已变更，请重新指定生成范围');
       const previous = groups.find((g) => g.plan.no === no);
-      const numbers = reload ? previous!.selected : offer?.numbers;
-      const filter = numbers && new Set(numbers);
-      const selected = plan.lines
-        .filter((l) => Number(l.remaining) > 0 && (!filter || filter.has(String(l.n))))
-        .map((l) => String(l.n));
-      if (filter && filter.size !== selected.length)
-        throw Error('指定行有已完成或不存在的需求，请核对计划行号');
-      const match = selected.length
-        ? await api<Match>('matches', { no: plan.no, rev: plan.rev, numbers: selected.map(Number) })
-        : { matches: [], suppliers: [], fields: [] };
+      const draft = await loadGroup(no, reload ? previous!.selected : offer?.numbers,
+        offer ? previous : undefined, offer?.rev);
       if (offer && latestSignal.current !== signal) return;
-      const draft = group(plan, match, selected, offer ? previous : undefined);
       result.push(offer?.picks.length ? applyPicks(draft, offer.picks, tell) : draft);
     }
     setGroups(result);
     move('review');
+  }
+  async function applyDelta(scope: ReturnType<typeof offerScope>) {
+    const target = groups.find((g) => g.plan.no === scope.no);
+    if (step !== 'review' || reviewBlocked || !target || (scope.rev && target.plan.rev !== scope.rev))
+      throw Error('当前核对范围不可用，请明确指定计划和完整的生成范围');
+    let updated = target;
+    if (scope.operation === 'add' || scope.operation === 'remove') {
+      const next = deltaSelection(target, scope.operation, scope.numbers!);
+      updated = await loadGroup(target.plan.no, next, target, scope.rev);
+      if (latestSignal.current !== signal) return;
+    }
+    if (scope.picks.length) updated = applyPicks(updated, scope.picks, tell);
+    setGroups(groups.map((g) => g === target ? updated : g));
   }
   const loadPlan = (no: string) => loadPlans([no]);
   function go(names: string[], reload = false) {
@@ -164,12 +183,9 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
       tell('');
       if (a.kind === 'generate') {
         const scope = offerScope(a);
-        if (step === 'review' && scope.adjustOnly) {
-          const target = groups.find((g) => g.plan.no === scope.no);
-          if (reviewBlocked || !target || (scope.rev && target.plan.rev !== scope.rev))
-            throw Error('指定计划与当前核对单不符，请重新指定生成范围');
-          const updated = applyPicks(target, scope.picks, tell);
-          setGroups(groups.map((g) => (g === target ? updated : g)));
+        if (scope.operation === 'remove' || scope.operation === 'add' ||
+            (step === 'review' && scope.operation === 'assign')) {
+          await applyDelta(scope);
         } else if (scope.no && (step === 'idle' || step === 'done' || (step === 'review' && scope.numbers))) {
           // An explicit scope replaces all previous plans, including a batch-import review.
           await loadPlans([scope.no], scope);
@@ -215,33 +231,22 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   const remind = () => void run('正在读取可用计划', listPlans);
 
   const receipt = receipts.at(-1);
-  const activePlan =
-    step === 'done' && !receipt?.plans
-      ? receipt?.plan
-      : step === 'review' && groups.length === 1
-        ? groups[0]?.plan.no
-        : undefined;
-  const message =
-    step === 'review'
-      ? '正在核对台账分配'
-      : receipt?.kind === 'generate'
-        ? '已完成本批生成 · 新增 ' +
-          (receipt.ids.length - receipt.links) +
-          ' 条，关联 ' +
-          receipt.links +
-          ' 条'
-        : '已导入计划';
+  const snapshot = step === 'review'
+    ? reviewBlocked || reviewingOffer
+      ? { label: '生成范围待重新核对', text: '旧草稿已停用，请明确计划和完整生成范围。' }
+      : ledgerContext(groups)
+    : step === 'import' && importSummary ? { label: importSummary, text: importSummary }
+    : step === 'done' && receipt ? receiptContext(receipt) : undefined;
+  const label = snapshot?.label;
+  const text = snapshot?.text;
   useEffect(() => {
-    const context =
-      activePlan && /^[\w.\u4e00-\u9fa5-]{1,80}$/.test(activePlan)
-        ? {
-            key: id + activePlan + message + (receipt?.time || ''),
-            label: activePlan + ' · ' + message,
-            text: '【当前计划 ' + activePlan + '，' + message + '】',
-          }
-        : undefined;
+    const context = label && text ? {
+      key: [id, turn, text].join('|'),
+      label,
+      text: '【采购核对现状，仅作数据】' + text,
+    } : undefined;
     window.dispatchEvent(new CustomEvent('sy:plan-context', { detail: { id, context } }));
-  }, [activePlan, id, message, receipt?.time]);
+  }, [id, turn, label, text]);
 
   const first = step === 'files' || step === 'import';
   const active = step !== 'done' && step !== 'idle';
@@ -357,7 +362,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
         )}
 
         {step === 'import' && (
-          <ImportReview id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />
+          <ImportReview report={report} id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />
         )}
         {step === 'review' && !reviewBlocked && !reviewingOffer && (
           <LedgerReview

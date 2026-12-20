@@ -1,3 +1,4 @@
+import { field } from './reviewContext';
 import { useEffect, useState } from 'react';
 import type { AttachmentChip } from '@knowwork/web/api/attachments';
 import type { Api, Meta, Preview, Submit, Workbook } from './procurementTypes';
@@ -19,6 +20,7 @@ type Props = {
   files: AttachmentChip[];
   api: Api;
   submit: Submit;
+  report: (summary: string) => void;
   existing: (no: string) => void;
 };
 function needsCheck({ book: b, meta: m }: Entry) {
@@ -33,7 +35,7 @@ function valid(e: Entry) {
 function initial(file: AttachmentChip): Entry {
   return { file, meta: { no: '', date: '', src: '' }, skip: false, ack: false };
 }
-export function ImportReview({ id, files, api, submit, existing }: Props) {
+export function ImportReview({ report, id, files, api, submit, existing }: Props) {
   const batch = files.length > 1;
   const [entries, set] = useState<Entry[]>([]);
   const [busy, read] = useState('正在识别采购计划');
@@ -103,11 +105,19 @@ export function ImportReview({ id, files, api, submit, existing }: Props) {
       batch ? { kind: 'batch_import', files: data } : { kind: 'import', ...data[0] },
     );
   });
-  if (busy) return <p role="status">{busy}…</p>;
   const excluded = v?.rows?.filter((r) => !!r.reason).length || 0;
   const count = active.reduce((n, e) => n + (e.book?.lines?.length || 0), 0);
   const alerts = active.reduce((n, e) => n + (e.book?.lines?.filter((l) => l.flags?.length).length || 0), 0);
   const pending = active.reduce((n, e) => n + (e.book?.pending?.length || 0), 0);
+  const summary = busy || [
+    active.map((e) => field(e.meta.no) || '待核计划号').join('、') || '未选计划',
+    count + ' 条需求',
+    alerts || pending ? alerts + ' 条异常、' + pending + ' 条暂存' : '',
+    excluded ? excluded + ' 份排除' : '',
+    v?.exists ? '已有计划，待确认使用' : v?.ticket ? '待确认导入' : loading ? '正在查重' : '请核对原件和提示',
+  ].filter(Boolean).join(' · ');
+  useEffect(() => report(summary), [report, summary]);
+  if (busy) return <p role="status">{busy}…</p>;
   return (
     <>
       <div className="syd-metrics">

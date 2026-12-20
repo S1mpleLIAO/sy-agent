@@ -1,5 +1,6 @@
 """Procurement operations available through Frappe's built-in MCP call_method. No commits."""
 
+import re
 from datetime import date
 from urllib.parse import urlencode
 
@@ -204,13 +205,40 @@ def plan_import(data=None):
 
     d = request(data)
     no = str(d.get("no") or "").strip()[:80]
-    exists = bool(no and frappe.get_list(a.PLAN, filters={"name": no}, limit=1))
-    return dict(
+    # Inspection is performed on the actual conversation original in the member browser.
+    # No number in an MCP request says nothing about the presence of an attachment.
+    result = dict(
         **proposal("import", no),
-        plan=no or None,
-        existing=exists if no else None,
-        action="请在本对话核对附件，可一次选择 1 至 10 份 .xlsx 计划，系统自动查重，仅展开异常。核对后点击“确认导入计划”，再核对推荐与异常并点击“确认生成台账”。未上传请使用输入框的附件按钮。若计划已存在，请核对差异后选择已有计划。请在回复末尾单独列出 card 值。",
+        stage="awaiting_workbook_review",
+        action="本次已发起原件核对。附件由对话内的采购系统自动识别和查重，本工具只启动核对，不返回表格。"
+        "不要推断文件缺失或要求重传，不要重复调用或发问卷。请用户核对识别结果，点击“确认导入计划”。",
     )
+    if no:
+        result.update(plan=no, existing=bool(frappe.get_list(a.PLAN, filters={"name": no}, limit=1)))
+    return result
+
+
+def _scope(d, picks):
+    """Normalise a delta without treating its targets as the full selection."""
+    nums = d.get("numbers", [])
+    a.require(
+        isinstance(nums, list)
+        and ("numbers" not in d or 1 <= len(nums) <= 200)
+        and all(re.fullmatch(r"[1-9][0-9]*", str(n)) for n in nums)
+        and len(set(map(str, nums))) == len(nums),
+        "请核对计划明细序号",
+    )
+    assigned = {p["line"] for p in picks}
+    wanted = set(map(str, nums)) or assigned
+    op = d.get("operation", "assign" if picks and not nums else "replace")
+    a.require(op in ("replace", "add", "remove", "assign"), "无法识别范围操作")
+    if op == "assign":
+        a.require(assigned and assigned == wanted, "只换供应商时请明确需要修改的行")
+    else:
+        a.require(nums or "operation" not in d, "请提供要操作的行号")
+    a.require(op != "remove" or not picks, "移除行不能同时分配供应商")
+    a.require(assigned <= wanted, "指定供应商的行不在本次生成范围内")
+    return op, wanted, assigned
 
 
 @frappe.whitelist(methods=["POST"])
@@ -219,20 +247,10 @@ def build_ledger(data=None):
     from senyuan.dialog import proposal, proposal_picks
 
     d = request(data)
-    a.require(d.keys() <= {"no", "numbers", "assignments"}, "请核对计划编号、序号和分配")
+    a.require(d.keys() <= {"no", "numbers", "assignments", "operation"}, "请核对计划编号、序号和分配")
     no = str(d.get("no") or "").strip()
-    nums = d.get("numbers", [])
-    a.require(
-        isinstance(nums, list)
-        and ("numbers" not in d or 1 <= len(nums) <= 200)
-        and all(str(n).isdigit() for n in nums)
-        and len(set(map(str, nums))) == len(nums),
-        "请核对计划明细序号",
-    )
     picks = proposal_picks(d["assignments"]) if "assignments" in d else []
-    assigned = {p["line"] for p in picks}
-    wanted = set(map(str, nums)) or assigned
-    a.require(assigned <= wanted, "指定供应商的行不在本次生成范围内")
+    op, wanted, assigned = _scope(d, picks)
     a.require(no or not wanted, "指定明细时请提供计划编号")
     if not no:
         return dict(**proposal("generate"), action="请在对话内选择计划，默认选择待采行，可展开调整范围，回复末尾列出 card 值。")
@@ -240,6 +258,13 @@ def build_ledger(data=None):
     doc = frappe.get_doc(a.PLAN, no)
     progress = sy_allocations()
     a.require(wanted <= {str(l.line_number) for l in doc.items}, "部分序号不属于该采购计划")
+    if op == "remove":
+        removed = [l.line_number for l in doc.items if str(l.line_number) in wanted]
+        return dict(
+            **proposal("generate", doc.name, removed, operation=op, rev=a.version(doc)),
+            plan=no, operation=op, affected=removed, first=[],
+            action="仅从当前草稿移除指定原序号，其他行及其他计划不变，不会删除计划或已有台账。请核对剩余范围。",
+        )
     selected = [
         l
         for l in doc.items
@@ -254,6 +279,8 @@ def build_ledger(data=None):
             action="选择范围已全部分配，请勿重复生成。请在回复末尾单独列出 card 值以停止旧核对。",
         )
     chosen = [l.line_number for l in selected]
+    if op == "add" or "operation" in d:
+        a.require(len(chosen) == len(wanted), "部分指定行已全部分配，请重新核对范围")
     a.require(assigned <= set(map(str, chosen)), "部分指定行已全部分配，请重新核对范围")
     candidates = sy_recommend_suppliers(
         dict(no=no, rev=a.version(doc), numbers=[l.line_number for l in selected[:12]])
@@ -282,12 +309,18 @@ def build_ledger(data=None):
     # Initial assignment-only cards are scoped to those lines. In a review they only edit existing picks.
     offer = proposal(
         "generate", doc.name, chosen if wanted else [], picks,
-        adjust_only=bool(picks and not nums), rev=a.version(doc),
+        adjust_only=op == "assign", rev=a.version(doc), operation=op,
     )
     return dict(
         **offer,
         plan=no,
+        operation=op,
+        affected=chosen[:200],
         count=len(selected),
         first=review,
-        action="仅 bulkVendor 非空且无冲突、无相似台账时在草稿预填供应商，品名一致且历史供应商唯一时，缺产品编码按规格或材质匹配，缺规格按产品编码匹配。冲突和疑似重复需复核。evidence 为参考依据。请在对话内确认供应商、拆分和关联，提交前检查汇总。回复末尾单独列出 card 值。",
+        action={
+            "add": "只追加指定行，保留原选行、拆分和其他计划。返回行仅是本次追加目标。",
+            "assign": "仅修改指定行供应商，保留其余选中行和其他计划。返回行仅是修改目标，不代表完整范围。",
+            "replace": "本次用指定明细替换原生成范围，未改的重叠行保留原分配。",
+        }[op] + "这是待核对草稿，金额和数量以实际核对为准。最终提交必须由本人确认。仅 bulkVendor 可作为推荐。",
     )

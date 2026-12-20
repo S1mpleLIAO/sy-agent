@@ -16,9 +16,11 @@ class Extension:
     def setup_api(self, ctx):
         from .history import history_router
         from .member import member_router
+        from .turn_context import procurement_context
         cfg = json.loads(Path(os.environ.get('SY_KW_CONFIG','/opt/sy-conf/targets.json')).read_text())
         if not all(cfg.get(k) for k in ('workspace','channel','server','url')):
             raise RuntimeError('缺少工作区、成员渠道或 MCP 服务配置')
+        ctx.turn_context.add(procurement_context(ctx, cfg))
         routers = [history_router(ctx,cfg),member_router(ctx,cfg)]
         logger.warning('SY_KW_API_READY version=0.2.0')
         return routers
