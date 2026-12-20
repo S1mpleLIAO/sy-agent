@@ -15,7 +15,9 @@ const item={id:'att_fixture',filename:'测试.xlsx',inputName:'测试.xlsx',size
 const items=[1,2,3,4].map((n,i)=>({...item,id:'att_file_'+n,filename:'批次'+n+'.xlsx',inputName:'批次'+n+'.xlsx'}))
 const upload=items.map(x=>({name:x.filename,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from('abc')}))
 const accepted=['YY-701','YY-702']
+let expired=false, rechecked=0
 function parsed(d){
+ if(expired && d.sheet) rechecked++
  assert.equal(d.filedata,'YWJj')
  assert.equal(d.batch,true)
  const i=items.findIndex(v=>v.filename===d.filename)+1
@@ -59,7 +61,11 @@ await page.route('**/*',async r=>{
       return ok({warnings:['同日相似需求，模拟计划甲第1行和乙第2行。请核对后分别生成。'],ticket:'second',summary:accepted.flatMap(no=>lines.map(l=>[no,String(l.n),l.name,'新建','模拟甲','10件']))})
     }
     if(action==='approve'){
-      confirm++
+      if(!expired){
+      expired=true
+      return r.fulfill({status:417,headers:{'X-SY-Review-Expired':'1'},json:{_server_messages:JSON.stringify([JSON.stringify({message:'当前账号的预览已失效，请重新查询'})])}})
+    }
+    confirm++
       assert.equal(data.ticket,confirm===1?'multi':'second')
       return ok({draftVersion:String(++version),kind:confirm===1?'batch_import':'generate',plans:accepted,plan:accepted[0],ids:confirm===1?[]:['1','2','3','4','5','6'],links:0,time:'12:00'})
     }
@@ -120,6 +126,16 @@ assert.equal(await card.locator('tbody td').nth(1).innerText(),'<模拟件>')
 await card.getByRole('button',{name:'本次排除'}).last().click()
 await scope.getByText(/已有计划 YY-703/).first().waitFor()
 assert.equal(confirm,0)
+await btn('确认导入计划').click()
+await card.getByText(/已核对变更/).first().waitFor()
+await page.waitForFunction(()=>document.querySelector('#sy-chat iframe')!==null)
+await page.waitForTimeout(500)
+assert(rechecked>=3,'expired import must re-read selected original attachments')
+assert.equal(confirm,0)
+assert.equal(await card.locator('input[type=date]').first().inputValue(),'2026-12-19')
+assert.equal(await card.locator('input[type=checkbox]').first().isChecked(),false)
+await card.getByText(/已核对变更/).first().click()
+await scope.getByText(/已有计划 YY-703/).first().waitFor()
 await btn('确认导入计划').click()
 await btn('确认生成台账').waitFor()
 assert(await card.getByText('同日相似需求，模拟计划甲第1行和乙第2行。请核对后分别生成。',{exact:true}).isVisible(),'预览应显示批内相似需求')

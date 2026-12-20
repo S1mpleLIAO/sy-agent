@@ -9,6 +9,7 @@ import type { Props, Offer, Receipt, Plan, Match, Api } from './procurementTypes
 import { useDraftSync } from './useDraftSync';
 import { importDraft, reviewDraft, recoverGroup, type Original } from './dialogDraft';
 import { ReceiptRow } from './OrderLine';
+import { ReviewExpired } from './procurementBridge';
 import { ImportReview } from './ImportReview';
 import { LedgerReview } from './LedgerReview';
 import { group, applyPicks, deltaSelection, offerScope, type Group } from './ledgerDraft';
@@ -201,9 +202,15 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   }
 
   // Only ApprovalCard calls issue. Neither assistant text nor a preview commits.
-  async function submit(ticket: string) {
+  async function submit(ticket: string, onExpired?: () => void) {
     await run('正在提交，请勿重复操作', async () => {
-      const r = await api<Receipt>('approve', { ticket, turn });
+      let r: Receipt;
+      try {
+        r = await api<Receipt>('approve', { ticket, turn });
+      } catch (e) {
+        if (onExpired && e instanceof ReviewExpired) return onExpired();
+        throw e;
+      }
       log((old) => [...old, r].slice(-12));
       pickFiles([]);
       setGroups([]);
@@ -450,7 +457,11 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
         )}
 
         {step === 'import' && (
-          <ImportReview save={(items) => sync.save(importDraft(items, turn))} report={report} id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />
+          <ImportReview renew={(items) => {
+            tell('核对超时，正在重新校验原件。请核对所选计划和补填信息，再次确认。');
+            sync.save(importDraft(items, turn));
+            pickFiles(items);
+          }} save={(items) => sync.save(importDraft(items, turn))} report={report} id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />
         )}
         {step === 'review' && !reviewBlocked && !reviewingOffer && (
           <LedgerReview

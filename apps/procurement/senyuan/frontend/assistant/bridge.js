@@ -38,6 +38,10 @@ import { kwOrigin } from '../settings.js';
         keepalive: m.action === 'draft_save' && new Blob([body]).size < 60000,
       });
       const v = await response.json().catch(() => ({}));
+      if (response.headers.get('X-SY-Review-Expired') === '1') {
+        reply({ expired: true, error: '核对已超时，请重新核对。' });
+        return;
+      }
       if (!response.ok || !Object.hasOwn(v, 'message')) {
         let reason =
           response.status === 413

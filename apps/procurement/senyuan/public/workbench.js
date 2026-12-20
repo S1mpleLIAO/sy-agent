@@ -699,6 +699,10 @@
   var host = kwOrigin;
   var box = $("sy-chat");
   var csrf = () => document.querySelector("meta[name=csrf]").content;
+  function checkExpiry(response) {
+    if (response.headers.get("X-SY-Review-Expired") === "1")
+      throw Object.assign(Error("核对已超时，请重新核对。"), { expired: true });
+  }
   async function mcp(method, params = {}) {
     const res = await fetch("/api/v2/mcp", {
       method: "POST",
@@ -707,6 +711,7 @@
       headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": csrf(), Accept: "application/json" },
       body: JSON.stringify({ id: ++ui.seq, jsonrpc: "2.0", method, params })
     });
+    checkExpiry(res);
     const v = await res.json().catch(() => ({})), r = v.result;
     if (!res.ok || !r || r.isError) {
       const t = String(r?.content?.[0]?.text || v.error?.message || "");
@@ -743,6 +748,7 @@
       headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": csrf(), Accept: "application/json" },
       body: JSON.stringify({ ticket })
     });
+    checkExpiry(res);
     const v = await res.json().catch(() => ({}));
     if (!res.ok || !v.message) {
       let t = "确认失败或预览已过期，请刷新核对。";
@@ -1051,12 +1057,12 @@
       files,
       inspectFile,
       (data) => tool("agent.prepare", data),
-      (preview2, back) => {
+      (preview2, back, renew) => {
         const adjust = document.createElement("button"), submit = document.createElement("button");
         adjust.type = submit.type = "button";
         adjust.textContent = "返回修改";
         submit.className = "blue";
-        submit.textContent = "确认批量导入（" + preview2.count + " 份）";
+        submit.textContent = (preview2.warnings?.length ? "确认按独立需求导入" : "确认批量导入") + "（" + preview2.count + " 份）";
         actions.replaceChildren(adjust, submit);
         adjust.onclick = () => {
           error("");
@@ -1078,7 +1084,10 @@
               () => pickPlans({ nos: res.plans })
             );
           } catch (e) {
-            if (panel.isConnected) {
+            if (panel.isConnected && e.expired) {
+              actions.replaceChildren();
+              await renew();
+            } else if (panel.isConnected) {
               error(e.message + " 请核对计划列表后重试。");
               submit.remove();
             }
@@ -1090,9 +1099,10 @@
     );
     $("dlg").addEventListener("close", dispose, { once: true });
   }
-  async function inspect(file, sheet) {
+  async function inspect(file, sheet, previous) {
+    const current = $("dlg").querySelector("form");
     const result = await tool("agent.inspect_plan", { filename: file.name, filedata: await to64(file), sheet });
-    if (!$("dlg").open) return;
+    if (!$("dlg").open || !current.isConnected) return;
     const r = result, pick = '<label>需求工作表　<select id="sy-sheet"><option value="">选择工作表</option>' + r.sheets.map((x) => "<option " + (x === r.sheet ? "selected" : "") + ">" + esc(x) + "</option>").join("") + "</select></label>";
     if (!r.key) modal("选择需求工作表", pick);
     else {
@@ -1100,7 +1110,7 @@
       const evidence2 = "表头 " + (r.no || "缺编号") + "　" + (r.date || "缺日期") + "　/　文件名 " + (r.fileno || "无编号") + "　" + (r.fileday || "无日期");
       modal(
         "核对计划 · " + r.lines.length + " 条可导入，" + r.pending.length + " 条待处理",
-        pick + '<p class="small">共 ' + r.sheets.length + " 张工作表，仅提取选中的一张。" + esc(evidence2) + '</p><div class="grid">' + field("no", r.no || r.fileno, "text", "", "计划编号", true) + field("date", r.date || r.fileday, "date", "", "计划日期", true) + field("src", r.src, "text", "", "出处", true) + '</div><label class="notice ' + (r.warning ? "warn" : "") + '"><input name="confirmed" type="checkbox" ' + (r.warning ? "required" : "") + "> 已核对编号及日期差异（如调整表头信息须勾选）</label>" + (r.pending.length ? '<div class="notice warn">以下原行随计划暂存，不参与生成</div>' + escRows(
+        (previous ? '<div class="notice warn">核对超时，已重新读取原件并保留填写的信息，请再次确认。</div>' : "") + pick + '<p class="small">共 ' + r.sheets.length + " 张工作表，仅提取选中的一张。" + esc(evidence2) + '</p><div class="grid">' + field("no", previous?.no ?? (r.no || r.fileno), "text", "", "计划编号", true) + field("date", previous?.date ?? (r.date || r.fileday), "date", "", "计划日期", true) + field("src", previous?.src ?? r.src, "text", "", "出处", true) + '</div><label class="notice ' + (r.warning ? "warn" : "") + '"><input name="confirmed" type="checkbox" ' + (r.warning ? "required" : "") + "> 已核对编号及日期差异（如调整表头信息须勾选）</label>" + (r.pending.length ? '<div class="notice warn">以下原行随计划暂存，不参与生成</div>' + escRows(
           ["原表行", "原因", "内容"],
           r.pending.map((x) => [x.row, x.reason, x.values.join(" ")])
         ) : "") + "<b>" + flags + " 条需关注</b>" + escRows(
@@ -1108,7 +1118,11 @@
           r.lines.map((l) => [l.n, l.name, l.qty, l.spec, l.code, l.drawing, l.due, l.flags.join("、")])
         ),
         "检查重复与差异",
-        async (d) => {
+        async (d, form) => {
+          const recover = async (e, owner) => {
+            if (!e.expired) throw e;
+            if (owner.isConnected && $("dlg").open) await inspect(file, r.sheet, d);
+          };
           const v = await tool("agent.prepare", {
             kind: "import",
             key: r.key,
@@ -1116,7 +1130,8 @@
             date: d.date,
             src: d.src,
             confirmed: !!d.confirmed
-          });
+          }).catch((e) => recover(e, form));
+          if (!v || !form.isConnected || !$("dlg").open) return;
           if (v.exists) {
             modal(
               "已存在计划 " + esc(v.exists),
@@ -1126,10 +1141,11 @@
           }
           modal(
             "确认导入 " + esc(d.no),
-            "<p>" + esc(d.date) + "　" + esc(d.src) + "　" + v.count + " 条需求，另有 " + r.pending.length + " 条暂存。</p><p>导入后仍需单独确认生成台账。</p>",
-            "确认导入",
-            async () => {
-              const res = await confirmOnce(v.ticket);
+            (v.warnings || []).map((w) => '<div class="notice warn">' + esc(w) + "</div>").join("") + "<p>" + esc(d.date) + "　" + esc(d.src) + "　" + v.count + " 条需求，另有 " + r.pending.length + " 条暂存。</p><p>导入后仍需单独确认生成台账。</p>",
+            v.warnings?.length ? "确认按独立需求导入" : "确认导入",
+            async (_, owner) => {
+              const res = await confirmOnce(v.ticket).catch((e) => recover(e, owner));
+              if (!res || !owner.isConnected || !$("dlg").open) return;
               modal(
                 "计划已导入",
                 "<p>是否继续为 " + esc(res.plan) + " 选择采购明细并生成台账？</p>",
@@ -2157,6 +2173,10 @@ ${!pl && ui.section === 2 ? '<div id="pending-hint" class="notice"></div>' : ""}
           keepalive: m.action === "draft_save" && new Blob([body]).size < 6e4
         });
         const v = await response.json().catch(() => ({}));
+        if (response.headers.get("X-SY-Review-Expired") === "1") {
+          reply({ expired: true, error: "核对已超时，请重新核对。" });
+          return;
+        }
         if (!response.ok || !Object.hasOwn(v, "message")) {
           let reason = response.status === 413 ? "附件过大，请检查原件大小。" : response.status === 403 ? "登录失效或没有操作权限，请刷新页面。" : "请求未完成，请检查数据或重新核对。";
           try {

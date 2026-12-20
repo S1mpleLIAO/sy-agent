@@ -15,7 +15,9 @@ const item={id:'att_fixture',filename:'测试.xlsx',inputName:'测试.xlsx',size
 const items=[1,2,3,4].map((n,i)=>({...item,id:'att_file_'+n,filename:'批次'+n+'.xlsx',inputName:'批次'+n+'.xlsx'}))
 const upload=items.map(x=>({name:x.filename,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from('abc')}))
 const accepted=['YY-701','YY-702']
+let expired=false, rechecked=0
 function parsed(d){
+ if(expired && d.sheet) rechecked++
  assert.equal(d.filedata,'YWJj')
  assert.equal(d.batch,true)
  const i=items.findIndex(v=>v.filename===d.filename)+1
@@ -46,6 +48,10 @@ await page.route('**/*',async r=>{
 
  if(p.endsWith('agent.confirm')){
     assert.equal(req.postDataJSON().ticket,'multi')
+    if(!expired){
+      expired=true
+      return r.fulfill({status:417,headers:{'X-SY-Review-Expired':'1'},json:{_server_messages:JSON.stringify([JSON.stringify({message:'当前账号的预览已失效，请重新查询'})])}})
+    }
     confirm++
     return json({message:{plans:accepted}})
  }
@@ -84,6 +90,15 @@ assert.equal(confirm,0)
 await btn('返回修改').click()
 assert.equal(await scope.locator('[data-k=date]').first().inputValue(),'2026-12-19')
 assert.equal(await batch.nth(1).inputValue(),'需求')
+await btn('检查重复与差异').click()
+await btn('确认批量导入（2 份）').click()
+await btn('检查重复与差异').waitFor()
+assert(rechecked>=3,'expired preview must re-read selected originals')
+assert.equal(confirm,0)
+assert.equal(await scope.locator('[data-k=date]').first().inputValue(),'2026-12-19')
+assert.equal(await batch.nth(1).inputValue(),'需求')
+assert.equal(await scope.locator('[data-k=confirmed]').first().isChecked(),false)
+await scope.locator('[data-k=confirmed]').first().check()
 await btn('检查重复与差异').click()
 await btn('确认批量导入（2 份）').click()
 await page.getByText('已导入 2 份计划').waitFor()

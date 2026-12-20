@@ -1,6 +1,6 @@
 import type { Original } from './dialogDraft';
 import { field } from './reviewContext';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AttachmentChip } from '@knowwork/web/api/attachments';
 import type { Api, Meta, Preview, Submit, Workbook } from './procurementTypes';
 import { checkedWorkbook, original } from './procurementBridge';
@@ -19,6 +19,7 @@ type Entry = {
 type Props = {
   id: string;
   files: Original[];
+  renew: (files: Original[]) => void;
   save: (files: Original[]) => void;
   api: Api;
   submit: Submit;
@@ -37,8 +38,9 @@ function valid(e: Entry) {
 function initial(file: AttachmentChip): Entry {
   return { file, meta: { no: '', date: '', src: '' }, skip: false, ack: false };
 }
-export function ImportReview({ report, id, files, api, submit, existing, save }: Props) {
+export function ImportReview({ report, id, files, api, submit, existing, save, renew }: Props) {
   const batch = files.length > 1;
+  const recovering = useRef(false);
   const [entries, set] = useState<Entry[]>([]);
   const [busy, read] = useState('正在识别采购计划');
   const [expand, open] = useState(false);
@@ -78,10 +80,20 @@ export function ImportReview({ report, id, files, api, submit, existing, save }:
     };
   }, [files, id]);
   const active = entries.filter((e) => !e.skip);
+  function snapshot(rows: Entry[]): Original[] {
+    return rows.map(({ file, meta, book, skip }) => ({ ...file, meta, sheet: book?.sheet, skip }));
+  }
+  function recover() {
+    // Start a new draft revision and read the conversation attachments again.
+    // Never carry a confirmation flag or submit automatically.
+    recovering.current = true;
+    read('核对已超时，正在重新检查原件');
+    renew(snapshot(entries));
+  }
   function patch(i: number, p: Partial<Entry>) {
     const next = entries.map((e, j) => (i === j ? { ...e, ...p } : e));
     set(next);
-    save(next.map(({ file, meta, book, skip }) => ({ ...file, meta, sheet: book?.sheet, skip })));
+    save(snapshot(next));
   }
   async function switchSheet(i: number, e: Entry, sheet: string) {
     read('正在读取工作表');
@@ -93,6 +105,7 @@ export function ImportReview({ report, id, files, api, submit, existing, save }:
   const {
     value: v,
     error,
+    expired,
     loading,
     retry,
   } = useReviewPreview(entries, ready, async (rows) => {
@@ -110,6 +123,10 @@ export function ImportReview({ report, id, files, api, submit, existing, save }:
       batch ? { kind: 'batch_import', files: data } : { kind: 'import', ...data[0] },
     );
   });
+  useEffect(() => {
+    if (v) recovering.current = false;
+    if (expired && !recovering.current) recover();
+  }, [expired, v]);
   const excluded = v?.rows?.filter((r) => !!r.reason).length || 0;
   const count = active.reduce((n, e) => n + (e.book?.lines?.length || 0), 0);
   const alerts = active.reduce((n, e) => n + (e.book?.lines?.filter((l) => l.flags?.length).length || 0), 0);
@@ -279,7 +296,7 @@ export function ImportReview({ report, id, files, api, submit, existing, save }:
       {loading && <p role="status">正在核对重复计划和差异…</p>}
       {error && (
         <p role="alert" className="syd-warn">
-          {error} <button onClick={retry}>重新核对</button>
+          {error} <button onClick={expired ? recover : retry}>重新核对</button>
         </p>
       )}
       {!ready && <p className="syd-quiet">请补齐计划信息、核对提示，或排除暂不导入的文件。</p>}
@@ -296,6 +313,7 @@ export function ImportReview({ report, id, files, api, submit, existing, save }:
             不导入 · {r.no}　{r.reason} {r.changes?.join('、')}
           </div>
         ))}
+      {v?.warnings?.map((w, i) => <p className="syd-warn" key={i}>{w}</p>)}
       {v?.ticket && (
         <ApprovalCard
           key={v.ticket}
@@ -316,7 +334,7 @@ export function ImportReview({ report, id, files, api, submit, existing, save }:
                 : '本次导入 ' + v.count + ' 条需求。') + '确认后保存计划及原件，暂不生成台账。',
           }}
           rememberable={false}
-          allowLabel="确认导入计划"
+          allowLabel={v.warnings?.length ? '确认按独立需求导入' : '确认导入计划'}
           denyLabel="检查原件"
           onDecide={async (allow) => {
             if (!allow) {
@@ -324,7 +342,7 @@ export function ImportReview({ report, id, files, api, submit, existing, save }:
               edit(new Set(entries.map((_, i) => i)));
               return;
             }
-            await submit(v.ticket!);
+            await submit(v.ticket!, recover);
             retry();
           }}
         />

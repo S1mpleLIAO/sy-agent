@@ -80,8 +80,11 @@ def date(v):
         frappe.throw("请核对日期格式，使用年-月-日。")
 
 
+QUANTITY = re.compile(r"(\d{1,12}(?:\.\d{1,6})?)\s*([^\d.\s]{0,16})")
+
+
 def quantity(v):
-    m = re.fullmatch(r"(\d{1,12}(?:\.\d{1,6})?)\s*([^\d.\s]{0,16})", text(v))
+    m = QUANTITY.fullmatch(text(v))
     require(m and Decimal(m[1]) > 0, "数量需要大于零，可带单位，例如 10个。")
     return float(m[1]), m[2]
 

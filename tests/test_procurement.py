@@ -96,6 +96,52 @@ class Rules(unittest.TestCase):
         result=agent.balance(row,{'ROW':(4,2,[])})
         self.assertEqual(str(result['remaining']),'4')
 
+    def test_quantity_matches_keep_source_and_unit(self):
+        row=dict(n=7,name='模拟泵',spec='泵-A',qty='5 件',code='X1',row=14)
+        canonical=plan_import.canonical_lines
+        for qty in ('5.0件','05.000件','5件','５　件'):
+            self.assertEqual(canonical([row]),canonical([dict(row,qty=qty)]))
+        for change in (dict(n=8),dict(spec='泵-B'),dict(code='X2'),dict(qty='5套'),
+                       dict(qty='5'),dict(qty='5.000001件'),dict(qty='50件')):
+            self.assertNotEqual(canonical([row]),canonical([row | change]))
+        self.assertEqual((row['row'],row['qty']),(14,'5 件'))
+
+    def test_same_day_lookalikes_require_a_fresh_review(self):
+        import hashlib
+        day='2026-01-01'
+        def upload(n):
+            return dict(key=str(n),no='P'+str(n),date=day,src='模拟')
+        docs={str(n):dict(no='P'+str(n),date=day,fileno='',fileday='',sheet='计划',
+             lines=[dict(n=3,name='模拟泵',qty=qty)],pending=[],file=str(n).encode(),filename=str(n)+'.xlsx')
+             for n,qty in enumerate(['5件','5.0 件','5.00件'])}
+        comparable=plan_import.canonical_lines(docs['0']['lines'])
+        history=[(Record(name='P0',plan_date=day),comparable,'other')]
+        with patch.object(plan_import,'plan_history',return_value=history), \
+             patch.object(plan_import,'take',side_effect=lambda kind,key:docs[key]), \
+             patch.object(plan_import,'token',side_effect=lambda kind,payload:payload['data']), \
+             patch.object(plan_import,'save_plan',side_effect=lambda d:{'plan':d['no']}) as save:
+            result=plan_import.preview_import(upload(1))
+            self.assertIn('P0',''.join(result['warnings']))
+            self.assertEqual('P1',plan_import.run_import(result['ticket'])['plan'])
+            save.reset_mock()
+            self.assertEqual('P0',plan_import.preview_import(upload(0))['exists'])
+            batch=plan_import.batch_import([upload(1),upload(2)])
+            self.assertEqual(2,batch['count'])
+            self.assertIn('P2',''.join(batch['warnings']))
+            self.assertEqual(['P1','P2'],plan_import.batch_import(batch['ticket'],True)['plans'])
+            save.reset_mock()
+            history.append((Record(name='LATER',plan_date=day),comparable,'other'))
+            for fn in (lambda:plan_import.run_import(result['ticket']),
+                       lambda:plan_import.batch_import(batch['ticket'],True)):
+                with self.assertRaises(ValueError):
+                    fn()
+            save.assert_not_called()
+            history.append((Record(name='SAME-FILE',plan_date=day),comparable,hashlib.sha256(b'1').hexdigest()))
+            self.assertEqual('SAME-FILE',plan_import.preview_import(upload(1))['exists'])
+            history.clear()
+            docs['2']['file']=docs['1']['file']
+            self.assertNotIn('ticket',plan_import.batch_import([upload(1),upload(2)]))
+
     def test_batch_versions(self):
         docs={}
         rows=[]

@@ -7,6 +7,10 @@ const host = kwOrigin,
   box = $('sy-chat');
 
 const csrf = () => document.querySelector('meta[name=csrf]').content;
+function checkExpiry(response) {
+  if (response.headers.get('X-SY-Review-Expired') === '1')
+    throw Object.assign(Error('核对已超时，请重新核对。'), { expired: true });
+}
 async function mcp(method, params = {}) {
   const res = await fetch('/api/v2/mcp', {
     method: 'POST',
@@ -15,6 +19,7 @@ async function mcp(method, params = {}) {
     headers: { 'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': csrf(), Accept: 'application/json' },
     body: JSON.stringify({ id: ++ui.seq, jsonrpc: '2.0', method, params }),
   });
+  checkExpiry(res);
   const v = await res.json().catch(() => ({})),
     r = v.result;
   if (!res.ok || !r || r.isError) {
@@ -61,6 +66,7 @@ async function confirmOnce(ticket) {
     headers: { 'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': csrf(), Accept: 'application/json' },
     body: JSON.stringify({ ticket }),
   });
+  checkExpiry(res);
   const v = await res.json().catch(() => ({}));
   if (!res.ok || !v.message) {
     let t = '确认失败或预览已过期，请刷新核对。';

@@ -17,6 +17,7 @@ export function checkedWorkbook(book: Workbook): Workbook {
   }
   return book;
 }
+export class ReviewExpired extends Error {}
 const owner = parentOrigin;
 let seq = 0;
 export function call<T>(thread: string, action: string, data: unknown = {}): Promise<T> {
@@ -32,7 +33,8 @@ export function call<T>(thread: string, action: string, data: unknown = {}): Pro
         return;
       clearTimeout(timer);
       window.removeEventListener('message', listen);
-      if (ev.data.error) reject(new Error(ev.data.error));
+      if (ev.data.expired) reject(new ReviewExpired(ev.data.error));
+      else if (ev.data.error) reject(new Error(ev.data.error));
       else resolve(ev.data.result as T);
     };
     const timer = window.setTimeout(() => {

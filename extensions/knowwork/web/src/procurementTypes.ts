@@ -115,4 +115,4 @@ export type Receipt = {
 export type Meta = { no: string; date: string; src: string };
 
 export type Api = <T>(action: string, data?: unknown) => Promise<T>;
-export type Submit = (ticket: string) => Promise<void>;
+export type Submit = (ticket: string, onExpired?: () => void) => Promise<void>;

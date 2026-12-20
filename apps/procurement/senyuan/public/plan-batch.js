@@ -256,6 +256,23 @@ window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, r
     pick('#check').onclick = check;
     update();
   }
+  async function renew() {
+    area.disabled = true;
+    try {
+      for (const row of included()) {
+        if (!active()) return;
+        status.textContent = '核对超时，正在重新读取 ' + row.f.name;
+        const previous = row.meta;
+        await read(row, row.sheet);
+        row.meta = previous;
+      }
+      if (!active()) return;
+      edit();
+      alert.textContent = '核对超时，已重新检查所选原件。请核对文件范围和补填信息，再次确认。';
+    } finally {
+      area.disabled = false;
+    }
+  }
   async function check() {
     const selected = included();
     if (!selected.length || area.disabled) return;
@@ -291,6 +308,7 @@ window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, r
         ' 份。';
       head.innerHTML = '<small>仅保存下方标为“待导入”的计划及原件，生成台账需另行确认。</small>';
       list.innerHTML =
+        (result.warnings || []).map((w) => '<p class="warn">' + esc(w) + '</p>').join('') +
         result.rows
           .map(
             (r) =>
@@ -328,13 +346,14 @@ window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, r
       list.scrollTop = 0;
       if (result.ticket) {
         actions.innerHTML = '';
-        ready(result, edit);
+        ready(result, edit, renew);
       } else {
         actions.innerHTML = '<button type="button" id="back">返回修改</button>';
         pick('#back').onclick = edit;
       }
     } catch (e) {
-      if (active()) {
+      if (active() && e.expired) await renew();
+      else if (active()) {
         update();
         alert.textContent = msg(e);
       }

@@ -56,13 +56,13 @@ function uploadBatch(files) {
     files,
     inspectFile,
     (data) => tool('agent.prepare', data),
-    (preview, back) => {
+    (preview, back, renew) => {
       const adjust = document.createElement('button'),
         submit = document.createElement('button');
       adjust.type = submit.type = 'button';
       adjust.textContent = '返回修改';
       submit.className = 'blue';
-      submit.textContent = '确认批量导入（' + preview.count + ' 份）';
+      submit.textContent = (preview.warnings?.length ? '确认按独立需求导入' : '确认批量导入') + '（' + preview.count + ' 份）';
       actions.replaceChildren(adjust, submit);
       adjust.onclick = () => {
         error('');
@@ -86,7 +86,10 @@ function uploadBatch(files) {
             () => pickPlans({ nos: res.plans }),
           );
         } catch (e) {
-          if (panel.isConnected) {
+          if (panel.isConnected && e.expired) {
+            actions.replaceChildren();
+            await renew();
+          } else if (panel.isConnected) {
             error(e.message + ' 请核对计划列表后重试。');
             submit.remove();
           }
@@ -98,9 +101,10 @@ function uploadBatch(files) {
   );
   $('dlg').addEventListener('close', dispose, { once: true });
 }
-async function inspect(file, sheet) {
+async function inspect(file, sheet, previous) {
+  const current = $('dlg').querySelector('form');
   const result = await tool('agent.inspect_plan', { filename: file.name, filedata: await to64(file), sheet });
-  if (!$('dlg').open) return;
+  if (!$('dlg').open || !current.isConnected) return;
   const r = result,
     pick =
       '<label>需求工作表　<select id="sy-sheet"><option value="">选择工作表</option>' +
@@ -122,15 +126,16 @@ async function inspect(file, sheet) {
       (r.fileday || '无日期');
     modal(
       '核对计划 · ' + r.lines.length + ' 条可导入，' + r.pending.length + ' 条待处理',
-      pick +
+      (previous ? '<div class="notice warn">核对超时，已重新读取原件并保留填写的信息，请再次确认。</div>' : '') +
+        pick +
         '<p class="small">共 ' +
         r.sheets.length +
         ' 张工作表，仅提取选中的一张。' +
         esc(evidence) +
         '</p><div class="grid">' +
-        field('no', r.no || r.fileno, 'text', '', '计划编号', true) +
-        field('date', r.date || r.fileday, 'date', '', '计划日期', true) +
-        field('src', r.src, 'text', '', '出处', true) +
+        field('no', previous?.no ?? (r.no || r.fileno), 'text', '', '计划编号', true) +
+        field('date', previous?.date ?? (r.date || r.fileday), 'date', '', '计划日期', true) +
+        field('src', previous?.src ?? r.src, 'text', '', '出处', true) +
         '</div>' +
         '<label class="notice ' +
         (r.warning ? 'warn' : '') +
@@ -152,7 +157,11 @@ async function inspect(file, sheet) {
           r.lines.map((l) => [l.n, l.name, l.qty, l.spec, l.code, l.drawing, l.due, l.flags.join('、')]),
         ),
       '检查重复与差异',
-      async (d) => {
+      async (d, form) => {
+        const recover = async (e, owner) => {
+          if (!e.expired) throw e;
+          if (owner.isConnected && $('dlg').open) await inspect(file, r.sheet, d);
+        };
         const v = await tool('agent.prepare', {
           kind: 'import',
           key: r.key,
@@ -160,7 +169,8 @@ async function inspect(file, sheet) {
           date: d.date,
           src: d.src,
           confirmed: !!d.confirmed,
-        });
+        }).catch((e) => recover(e, form));
+        if (!v || !form.isConnected || !$('dlg').open) return;
         if (v.exists) {
           modal(
             '已存在计划 ' + esc(v.exists),
@@ -174,8 +184,8 @@ async function inspect(file, sheet) {
         }
         modal(
           '确认导入 ' + esc(d.no),
-          '<p>' +
-            esc(d.date) +
+          (v.warnings || []).map((w) => '<div class="notice warn">' + esc(w) + '</div>').join('') +
+            '<p>' + esc(d.date) +
             '　' +
             esc(d.src) +
             '　' +
@@ -183,9 +193,10 @@ async function inspect(file, sheet) {
             ' 条需求，另有 ' +
             r.pending.length +
             ' 条暂存。</p><p>导入后仍需单独确认生成台账。</p>',
-          '确认导入',
-          async () => {
-            const res = await confirmOnce(v.ticket);
+          v.warnings?.length ? '确认按独立需求导入' : '确认导入',
+          async (_, owner) => {
+            const res = await confirmOnce(v.ticket).catch((e) => recover(e, owner));
+            if (!res || !owner.isConnected || !$('dlg').open) return;
             modal(
               '计划已导入',
               '<p>是否继续为 ' + esc(res.plan) + ' 选择采购明细并生成台账？</p>',

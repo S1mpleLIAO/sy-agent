@@ -7,6 +7,7 @@ import io
 import json
 import re
 import zipfile
+from collections import Counter
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -149,7 +150,12 @@ def parse_worksheet(wb, sheet, filename, raw):
             )
         )
     a.require(0 < len(lines) <= 2000, "没有可导入的明细或超过 2000 条，请检查源表")
-    for l in lines:
+    # Keep original lines and display text, even when multiple requests look alike.
+    contents = [tuple(_comparison(line).values()) for line in lines]
+    occurrences = Counter(contents)
+    for l, content in zip(lines, contents):
+        if occurrences[content] > 1:
+            l["flags"].append("疑似重复行")
         for x in lines:
             if x is l:
                 continue
@@ -165,9 +171,6 @@ def parse_worksheet(wb, sheet, filename, raw):
                 and l["code"] != x["code"]
             ):
                 l["flags"].append("同规格不同编码")
-                break
-            if all(l[k] == x[k] for k in ["name", "spec", "code", "qty", "due", "note"]):
-                l["flags"].append("疑似重复行")
                 break
     key = token(
         "file",
@@ -199,8 +202,17 @@ def parse_worksheet(wb, sheet, filename, raw):
     )
 
 
+def _comparison(line):
+    values = {k: norm(line.get(k)) for k in IMPORT_FIELDS}
+    qty = a.QUANTITY.fullmatch(values["qty"])
+    if qty:
+        # Use decimal text, never a rounded float. Missing units are not inferred.
+        values["qty"] = a.number(qty[1]) + qty[2]
+    return values
+
+
 def canonical_lines(lines):
-    return {l["n"]: {k: norm(l.get(k)) for k in IMPORT_FIELDS} for l in lines}
+    return {line["n"]: _comparison(line) for line in lines}
 
 
 def plan_history():
@@ -240,13 +252,14 @@ def check_import(d, x, history, groups=None):
         count=len(new),
         pending=len(x["pending"]),
         reason="",
+        similar=[],
     )
     if groups is not None:
         signature = json.dumps(new, sort_keys=True, ensure_ascii=False)
         for key in [("编号", norm(no)), ("原件", digest), ("日期和明细", day, signature)]:
             groups.setdefault(key, []).append(item)
     for p, old, stored_digest in history:
-        if norm(p.name) == norm(no) or old == new and a.text(p.plan_date) == day or stored_digest == digest:
+        if norm(p.name) == norm(no) or stored_digest == digest:
             changes = []
             if x["pending"]:
                 changes.append("上传文件含 " + str(len(x["pending"])) + " 条待处理行，请核对原件")
@@ -261,14 +274,30 @@ def check_import(d, x, history, groups=None):
                         changes.append("第 %s 条 %s　%s → %s" % (n, t, old[n][k] or "空", new[n][k] or "空"))
             item.update(exists=p.name, changes=changes, reason="已有计划 " + p.name + "，不会覆盖")
             break
+        if old == new and a.text(p.plan_date) == day:
+            item["similar"].append(p.name)
+    item["similar"].sort()
     return item
+
+
+def _warnings(rows):
+    return [
+        row["no"] + " 与 " + "、".join(row["similar"]) + " 的计划日期和明细一致。请核对，只有独立需求才分别导入。"
+        for row in rows if not row["reason"] and row["similar"]
+    ]
+
+
+def _check_review(data, row):
+    a.require(data.get("reviewed", []) == row["similar"], "相似计划已变化，请重新核对后再导入")
 
 
 def preview_import(d):
     row = check_import(d, take("file", d["key"]), plan_history())
     if row.get("exists"):
         return dict(exists=row["exists"], changes=row["changes"])
-    return dict(ticket=token("confirm", dict(kind="import", data=d)), count=row["count"], no=row["no"])
+    payload = dict(d, reviewed=row["similar"])
+    return dict(ticket=token("confirm", dict(kind="import", data=payload)),
+                count=row["count"], no=row["no"], warnings=_warnings([row]))
 
 
 def batch_import(files, commit=False):
@@ -278,9 +307,12 @@ def batch_import(files, commit=False):
     groups = {}
     rows = []
     pending = []
+    allowed = {"key", "no", "src", "date", "confirmed"}
+    if commit:
+        allowed.add("reviewed")  # Only the one-use server ticket carries the reviewed matches.
     for d in files:
         a.require(
-            isinstance(d, dict) and set(d) <= {"key", "no", "src", "date", "confirmed"}, "请检查批量导入参数"
+            isinstance(d, dict) and set(d) <= allowed, "请检查批量导入参数"
         )
         x = take("file", d.get("key"))
         a.require(not x["pending"] or d.get("confirmed") is True, "请先核对暂存行")
@@ -297,16 +329,23 @@ def batch_import(files, commit=False):
         )
     # Never pick the first of two conflicting versions on the user's behalf.
     for key, duplicates in groups.items():
-        if len(duplicates) > 1:
+        if key[0] != "日期和明细" and len(duplicates) > 1:
             for row in duplicates:
                 if not row["reason"]:
                     row["reason"] = "本批" + key[0] + "重复，请返回只保留一份"
-    valid = [d for d, row in zip(pending, rows) if not row["reason"]]
+    for key, group in groups.items():
+        if key[0] == "日期和明细":
+            active = [r for r in group if not r["reason"]]
+            for row in active:
+                row["similar"].extend(sorted(r["no"] for r in active if r is not row))
+    valid = [dict(d, reviewed=row["similar"]) for d, row in zip(pending, rows) if not row["reason"]]
     if commit:
         a.require(len(valid) == len(files), "计划已发生变化，整批未提交，请重新核对")
+        for data, row in zip(files, rows):
+            _check_review(data, row)
         # All writes are within the same Frappe POST transaction.
         return dict(plans=[save_plan(d)["plan"] for d in valid])
-    result = dict(rows=rows, count=len(valid), lineCount=sum(r["count"] for r in rows if not r["reason"]))
+    result = dict(rows=rows, warnings=_warnings(rows), count=len(valid), lineCount=sum(r["count"] for r in rows if not r["reason"]))
     if valid:
         result["ticket"] = token("confirm", dict(kind="batch_import", data=valid))
     return result
@@ -315,6 +354,7 @@ def batch_import(files, commit=False):
 def run_import(d):
     row = check_import(d, take("file", d["key"]), plan_history())
     a.require(not row.get("exists"), "计划已存在，未覆盖")
+    _check_review(d, row)
     return save_plan(d)
 
 
