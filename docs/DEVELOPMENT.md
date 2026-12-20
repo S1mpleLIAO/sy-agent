@@ -4,7 +4,7 @@
 
 ## 1. 先找到负责这件事的代码
 
-以下路径相对于 [apps/procurement/senyuan](../apps/procurement/senyuan)。
+维护采购助手请先看[智能体修改索引](../README.md#改智能体先找这里)。本表路径相对于 [apps/procurement/senyuan](../apps/procurement/senyuan)。
 
 | 文件 | 维护内容 | 排查入口 |
 | --- | --- | --- |
@@ -12,8 +12,10 @@
 | `www/procurement.py`、`www/procurement.html` | 登录后工作台，注入 CSRF、管理员标记和渠道标识 | 页面加载顺序和 URL 版本参数 |
 | `frontend/main.js`、`state.js`、`workspace/navigation.js` | 入口、共享状态、页面导航 | 页面事件在 main.js 统一导出，逻辑看各模块 |
 | `frontend/plans/`、`suppliers/selection.js`、`api/confirmation.js` | 原件、人工导入、供应商选择和确认 | 批量导入、拆单与关联回归 |
-| `public/plan-batch.js` | 多份工作簿逐份核对、选表、调整元数据、显示重复差异 | `mountPlanBatch` 单一源码，组装时复制到 KnowWork 组件目录 |
-| `frontend/assistant/bridge.js` | 当前工作台与采购嵌入页的消息桥 | 检查来源、窗口、动作后调用 `senyuan.dialog.flow` |
+| `public/plan-batch.js` | 多份工作簿逐份核对、选表、调整元数据、显示重复差异 | `mountPlanBatch` 供人工入口使用，对话导入走 WeKnora 采购连接器 |
+| `frontend/assistant/weknora.js` | 当前工作台的全屏和侧栏入口、个人授权、清单加载与退出 | 与 [嵌入页](../extensions/weknora/frame/start.js) 和 [审批清单](../extensions/weknora/frame/review.js) 配套检查 |
+| `weknora.py`、`wk_membership.py` | 个人采购 MCP、五个业务工具的分发和成员变更 | `early`、`late`、`invoke`、`on_user_change` |
+| `wk_scope.py`、`wk_review.py` | 多轮选行、分配、草稿版本、预览及单次审批 | `merge`、`run`、`details`、`displayed` |
 | `api.py`、`agent.py` | Frappe 白名单和兼容入口 | 业务改动进入下方服务目录 |
 | `services/plans.py`、`plan_import.py`、`documents.py` | 计划、工作簿解析、查重、原件 | `inspect_plan`、`batch_import`、`save_plan` |
 | `services/suppliers.py`、`allocation.py`、`ledger.py` | 推荐入口、拆分余量、台账写入 | `recommend_suppliers`、`balance`、`generate`、`change` |
@@ -23,9 +25,9 @@
 | `sourcing.py` | 匹配依据、历史采购证据、异常、已有台账关联和一键采用资格 | `norm`、`match`、`candidates`、`bulk_vendor`、`verify` |
 | `lifecycle.py`、`batch_archive.py` | 常规保存、状态计算、逐字段审计、批量审核归档 | `phase`、`save`、`record`。批量归档单独锁定并批量写入，需同时覆盖测试 |
 | `extra_fields.py` | 扩展字段元数据、值的类型校验、权限、附件及 Link 选项 | `schema`、`parse`、`apply`、`bind`、`download` |
-| `native.py`、`native_auth.py` | 旧版采购方法和成员授权 | `METHODS`、`authorize`、`remember` |
-| `dialog.py` | 采购核对卡、预览票据、按用户和会话区分回执 | `proposal`、`get_matches`、`issue`、`approve`、`flow` |
-| `www/syassistant.py`、`identity.py` | 普通成员登录票据与管理员授权 | `login_ticket`、`admin_gate`、`profile`，两种身份用途不同 |
+| `native.py` | WeKnora 查询和可见字段 | `query`、`fields` 由 `weknora.invoke` 调用 |
+| `dialog.py` | WeKnora 复用 `get_plan` 读取明细和余量 | 旧卡片的 `flow` 和 `frontend/assistant/bridge.js` 仅供兼容 |
+| `www/syassistant.py`、`identity.py` | 旧助手的普通成员登录票据与管理员授权 | `login_ticket`、`admin_gate`、`profile`，两种身份用途不同 |
 | `chat_history.py` | 查看旧版采购对话 | 新版历史从 WeKnora 读取 |
 | `senyuan/doctype/`、`modules.txt`、`patches.txt` | 标准元数据、控制器、模块和迁移入口 | 实际业务模型在第二层 `senyuan` 中 |
 
@@ -88,7 +90,7 @@ python3 -B -m unittest discover -s tests -v
 
 以缺编码为例，先在 `tests/test_procurement.py` 写清单一供应商、不同供应商、不同编码、疑似重复、失效供应商的预期。然后改 `sourcing.py`。候选推荐和确认时的复核要一致。
 
-`options` 是可选项，`defaultVendor` 是完全匹配时的预填，`bulkVendor` 决定能否点击一键采用。人工和对话卡都读取这些字段。多供应商、编码或规格冲突、图号矛盾、疑似同一需求时应保留人工判断。界面不能根据第一条候选、第一屏或历史次数自行选定。已输入、拆分、取消勾选及选择关联的明细应保留原操作。
+`options` 是可选项，`defaultVendor` 是完全匹配时的预填，`bulkVendor` 决定能否点击一键采用。人工入口读取候选和默认值，WeKnora 在 `weknora.py` 中核验 `bulkVendor`、疑似重复和异常。多供应商、编码或规格冲突、图号矛盾、疑似同一需求时应保留人工判断。界面不能根据第一条候选、第一屏或历史次数自行选定。已输入、拆分、取消勾选及选择关联的明细应保留原操作。
 
 ### D. 增加一个技能，例如查延期风险
 

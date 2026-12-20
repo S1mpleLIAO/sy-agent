@@ -18,7 +18,9 @@ def run(*args,**kw):
 
 def tags():
     rev=locks(ROOT)['weknora']['revision'][:12]
-    return {k:f'{project()}/weknora-{k}:source-{rev}' for k in SERVICES}
+    import hashlib
+    overlay=hashlib.sha256((BUILD/'with_session.py').read_bytes()).hexdigest()[:10]
+    return {k:f"{project()}/weknora-{k}:source-"+(f"sy{overlay}-" if k=='app' else '')+rev for k in SERVICES}
 
 def build(force=False):
     spec=locks(ROOT)['weknora']
@@ -63,7 +65,7 @@ def reconcile():
         folder.mkdir(exist_ok=True,parents=True)
         folder.chmod(0o755)
     for rel in ('server.py','procurement_tools.py','guard/gate.py','frame/layout.css',
-                'frame/start.js','proxy.template','ops/members.py','ops/member_api.py','roles/procurement/role.json'):
+                'frame/start.js','frame/review.js','proxy.template','ops/members.py','ops/draft-prompt.txt','ops/member_api.py','roles/procurement/role.json'):
         body=(EXT/rel).read_text().replace('__FRAPPE_ORIGIN__',web)
         if rel=='ops/member_api.py':
             body=body.replace('http://127.0.0.1:18386',wk)

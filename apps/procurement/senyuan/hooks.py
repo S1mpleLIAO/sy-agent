@@ -18,3 +18,6 @@ doc_events = {
         "after_rename": "senyuan.wk_membership.on_user_change",
     }
 }
+
+# Keep user selections across bench clear-cache. Never retain approvals or original files here.
+persistent_cache_keys = ["sy:wk:draft:*"]

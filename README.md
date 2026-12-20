@@ -1,89 +1,202 @@
-# 森远采购系统
+# 森远采购系统 · sy-agent
 
-工作台由 Frappe 16.66.0 承载，智能助手使用 WeKnora 0.9.1 原生对话。采购员从左侧进入全屏，或从顶部打开侧栏。首次打开时自动完成个人登录和采购工具授权。流程与排障见[助手运维说明](docs/WEKNORA.md)。
+采购员可以在工作台手工导入 Excel、生成台账，也可以在同一页面打开 WeKnora 采购助手，用对话完成这两步。**WeKnora 负责理解意图、调用工具和展示审批。Frappe 负责判断能不能办、办多少、写入哪条记录。** 两个入口共用采购规则。
 
-## 新服务器部署
+[改智能体](#改智能体先找这里) · [系统架构](#系统架构) · [跟一次请求](#跟一次请求) · [数据模型](#数据模型) · [部署与发布](#部署与发布) · [测试与排障](#测试与排障)
 
-准备 Linux x86_64、Docker Compose、systemd 和 Python 环境后，在项目根目录复制 `.env.example` 为 `.env`，填写主机与客户端地址、WeKnora 管理邮箱、DeepSeek 和硅基流动密钥，按需配置代理。执行 `./manage up`。详见[首次部署说明](docs/INSTALL.md)。
+## 改智能体先找这里
 
-首次执行会校验并编译两个框架、创建中文采购站点、配置 WeKnora 工作区、单点登录、个人 MCP、两个模型、三个技能和两次人工审批，安装成员同步服务。新站开发模式与正式备份默认关闭。
+**先分清是助手理解错了，还是业务结果算错了。** 例如采购员说“第 2 行换乙厂，其他不变”，先看助手调用 `preview_ledger` 时传的是哪种操作。如果传成了重选范围，查提示词和技能。如果传的是 `assign`，结果却丢了第 1 行，查草稿合并逻辑。如果人工入口推荐的供应商也不对，直接查采购服务。
 
-## 已有站点的启动与维护
+| 想改什么 | 从哪个文件开始 | 改完如何确认 |
+| --- | --- | --- |
+| 助手的职责、语言、何时提请审批 | [首装配置里的 PROMPT](scripts/provision.py) 和 [多轮草稿指令](extensions/weknora/ops/draft-prompt.txt) | 已有站点同步更新助手的系统提示词，新开对话验证“只改草稿，暂不提审” |
+| 查询问法、日期口径、汇总示例 | [sy-query](extensions/weknora/skills/sy-query/SKILL.md) | 对比“今天导入的计划”和“今天生成的台账”，检查工具的 `by` 参数 |
+| 上传文件、选择工作表、查重后怎么追问 | [sy-import](extensions/weknora/skills/sy-import/SKILL.md) | 上传双工作表样例，核对所选页和第一次审批 |
+| 选行、拆单、换厂、关联旧台账时怎么问 | [sy-generate](extensions/weknora/skills/sy-generate/SKILL.md) | 连续追加、移除、换厂，核对每轮返回的范围 |
+| 工具名称、参数、必填项、调用转发 | [采购 MCP 工具定义和 dispatch](extensions/weknora/procurement_tools.py) → [Frappe 分发入口 invoke](apps/procurement/senyuan/weknora.py) | 核对个人账号实际看到的工具参数。新增工具还要更新 [首装授权](scripts/provision.py) 和站点配置 |
+| 查询结果、筛选字段、统计口径 | [native.py](apps/procurement/senyuan/native.py) → [查询服务](apps/procurement/senyuan/services/query.py) | 对同一计划用手工列表和助手查询，核对总数、单位和明细 |
+| 行范围丢失、换厂误改其他行 | [wk_scope.py 的 merge](apps/procurement/senyuan/wk_scope.py) | 跑 [范围测试](tests/test_wk_scope.py)，核对未修改的行及其他计划 |
+| 刷新后恢复、旧单失效、审批有效期 | [wk_review.py 的 run、details、displayed](apps/procurement/senyuan/wk_review.py) | 跑 [审批测试](tests/test_wk_review.py)，再用两个标签页验收 |
+| 供应商推荐、一键采用、重复采购判断 | [sourcing.py](apps/procurement/senyuan/sourcing.py) 和 [suppliers.py](apps/procurement/senyuan/services/suppliers.py) | 用同一组样例对比人工与助手的推荐，再检查提交时的复核 |
+| 审批清单列、展开和视觉样式 | [后端清单内容](apps/procurement/senyuan/weknora.py) → [清单渲染](extensions/weknora/frame/review.js) 和 [样式](extensions/weknora/frame/layout.css) | 用 14 行样例展开两次审批，检查末行。通过、拒绝按钮由 WeKnora 提供 |
+| 工作台全屏、侧栏、退出及跨窗口消息 | [工作台宿主](apps/procurement/senyuan/frontend/assistant/weknora.js) ↔ [WeKnora 嵌入入口](extensions/weknora/frame/start.js) | 测试切换模式、刷新、退出和换账号 |
+| 哪些人能用、撤权后还能否访问 | [Frappe 角色](apps/procurement/senyuan/access.py)、[用户事件](apps/procurement/senyuan/wk_membership.py)、[成员同步](extensions/weknora/ops/members.py) | 普通采购员验证本人访问、跨账号拒绝和撤权后的旧会话 |
 
-在项目根目录运行以下命令。
+> **当前助手的技能源文件在 [extensions/weknora/skills/](extensions/weknora/skills/)**。仓库根目录的 `skills/`、`apps/procurement/skills/` 和 `extensions/knowwork/` 保留用于兼容旧版。`runtime/weknora/` 里是部署副本，重发时可能被覆盖。**已有站点还要更新 WeKnora 中已安装的技能和助手配置**，详见[部署与发布](#部署与发布)。
+
+## 系统架构
+
+锁定版本见 [frameworks/versions.json](frameworks/versions.json)。当前使用 Frappe 16.66.0、WeKnora 0.9.1。两个 Compose 项目由根目录的 `./manage` 统一管理。
+
+```mermaid
+flowchart TB
+    User["采购员登录工作台 /procurement"]
+    User --> UI["人工操作<br/>自研中文工作台"]
+    User --> Chat["采购助手<br/>WeKnora 原生会话、附件、技能与审批"]
+    Chat <-->|"对话推理"| Model["DeepSeek 官方 API"]
+    Chat -->|"向量化"| Emb["硅基流动 Embedding"]
+    Chat -->|"个人 OAuth · 5 个工具"| MCP["wk-procure 采购连接器"]
+    Chat --> WKDB[("WeKnora PostgreSQL 与文件卷<br/>会话、审批、上传附件")]
+    MCP -->|"只读核对附件和批准记录"| WKDB
+    MCP -->|"Frappe MCP call_method"| Entry["senyuan.weknora.invoke"]
+    UI -->|"工作台接口与本人确认"| Manual["senyuan.api / senyuan.agent"]
+    Entry --> Review["查询、草稿、预览和版本校验"]
+    Manual --> Business["Frappe 采购服务<br/>解析、查重、推荐、余量、确认、审计"]
+    Review --> Business
+    Review --> Cache[("Frappe Redis<br/>临时草稿与核对单")]
+    Business --> DB[("Frappe MariaDB 与站点文件<br/>计划、台账、供应商、合同、原件")]
+```
+
+| 服务分组 | 常驻服务 | 维护入口 |
+| --- | --- | --- |
+| Frappe · 4 个 | `frontend`、`backend`、`db`、`redis-queue` | [应用清单](apps/apps.json) · [编排模板](docker/frappe/compose.yaml.in) |
+| WeKnora · 7 个 | `frontend`、`app`、`postgres`、`redis`、`docreader`、`wk-procure`、`wk-skill-gate` | [编排模板](docker/weknora/compose.yaml.in) · [构建和启动](scripts/wk_stack.py) |
+
+技能运行时可能出现临时沙箱。模型和向量服务走外部 API。即使服务器在公司内网，问题、工具结果及文件提取内容仍可能发往外部服务。联调请使用模拟资料，不要把真实采购原件、密钥或会话日志放进仓库。
+
+### 登录、数据和权限
+
+- **身份**　Frappe 是登录入口。嵌入助手通过 OIDC 登录 WeKnora，再用当前用户的 OAuth 授权访问采购 MCP。普通采购员通过成员同步加入采购工作区，权限见 [角色定义](extensions/weknora/roles/procurement/role.json)。助手管理员权限单独管理。
+- **采购数据**　同一采购部门可以按权限共享计划和台账。WeKnora 只通过 [连接器](extensions/weknora/server.py) 调用 Frappe。业务记录、修改历史和归档以 Frappe 为准。
+- **对话数据**　历史对话由 WeKnora 保存。连接器通过 [PostgreSQL 只读视图](scripts/wk_views.sql.in) 校验本人当前会话的附件和审批。上传到对话的附件与确认导入后保存在 Frappe 的计划原件有各自的生命周期。
+- **会话识别**　[构建适配脚本](docker/weknora/with_session.py) 只给内部采购连接器补传服务端会话、消息和工具调用标识。[编译脚本](docker/weknora/compile.sh) 将适配后的 Go 文件只读挂载到构建容器，保留上游检出目录原样。升级时要复查 MCP 调用位置、服务地址和原生审批面板结构。
+
+## 跟一次请求
+
+以“导入这份计划，先做第 1 行，再追加第 2、3 行”为例。助手和工作台都先预览，再由采购员确认。**第一次批准保存计划及原件，第二次批准生成或关联台账。** 拒绝第二次会保留已经导入的计划，生成台账也不会自动给供应商下单或付款。
+
+| 采购工具 | 调用后发生什么 | 需要人工批准 |
+| --- | --- | --- |
+| `query_procurement` | 读取 `plan`、`ledger` 或 `fields`。查询列表分页，统计用汇总模式 | 否 |
+| `preview_import` | 核验本人当前会话最近 45 分钟内上传的原件，要求同一文件名只有一份，读取需求工作表、识别异常并查重 | 否 |
+| `confirm_import` | 对照本次批准的预览，保存计划、明细及工作簿原件 | 第一次 |
+| `preview_ledger` | 选择范围、计算供应商候选、检查重复与余量，返回草稿或待审清单 | 否 |
+| `confirm_ledger` | 复核分配和版本，创建台账或补充已有台账的计划关联，返回台账编号 | 第二次 |
+
+### 两个入口在哪里汇合
+
+1. **人工入口**　从 [计划导入](apps/procurement/senyuan/frontend/plans/import.js) 或 [供应商选择](apps/procurement/senyuan/frontend/suppliers/selection.js) 进入。工作台通过 [confirmation.js](apps/procurement/senyuan/frontend/api/confirmation.js) 调用 `agent.inspect_plan`、`agent.prepare`，最终用当前浏览器登录态调用 `agent.confirm`。
+2. **助手入口**　WeKnora 选择 Skill 并调用工具。`wk-procure` 校验个人授权和原生批准记录，通过 `/api/v2/mcp` 的 `call_method` 调用 `senyuan.weknora.invoke`。[hooks.py](apps/procurement/senyuan/hooks.py) 注册请求校验。只读查询分给 `native.py`，预览和确认交给 `wk_review.py`。
+3. **共同业务规则**　[confirmation.py](apps/procurement/senyuan/services/confirmation.py) 的 `prepare` 生成预览，`_apply_confirmed` 消费单次凭据。[计划服务](apps/procurement/senyuan/services/plan_import.py) 负责批量导入与查重，[台账服务](apps/procurement/senyuan/services/ledger.py) 负责最终写入，[分配服务](apps/procurement/senyuan/services/allocation.py) 计算已分配数量和剩余量。要改两端共用的规则，优先改这里。
+4. **后续跟进**　预计供货、到货、付款、发票、合同等在工作台修改。追踪 [api.py](apps/procurement/senyuan/api.py) 的 `change` 和 [lifecycle.py](apps/procurement/senyuan/lifecycle.py) 的 `phase`、`save`。到货、付款和发票三项完成后进入待审核，审核通过才归档。[批量归档](apps/procurement/senyuan/batch_archive.py) 有独立处理路径。
+
+### 多轮修改如何保留范围
+
+每个账号的每段对话使用独立草稿。后续编辑带上最新 `revision`，客户端不要自行拼接上轮对话来推断当前行。下表为 `preview_ledger` 的操作示例，数字指计划原序号。
+
+| 采购员说 | operation | 预期结果 |
+| --- | --- | --- |
+| 只做第 1 行，给甲厂 | `replace` | 仅第 1 行 |
+| 再加第 2、3 行，也给甲厂 | `add` | 第 1、2、3 行 |
+| 本次去掉第 3 行 | `remove` | 第 1、2 行 |
+| 只把第 2 行换成乙厂 | `assign` | 保留第 1 行甲厂，只换第 2 行 |
+| 读一下当前草稿 | `inspect` | 读取范围、分配和版本，不提交 |
+| 按原分配重新预览 | `resume` | 生成新预览，旧核对单失效 |
+| 这份计划剩余的全部都做 | `all` | 仅在明确全选时使用，省略 `numbers` |
+
+空行号数组不会展开成全部。移除最后一行后清空草稿。草稿写入 Redis，通常保留 24 小时，普通 `bench clear-cache` 会保留草稿，缓存重置或淘汰仍可能丢失。核对单限 10 分钟、仅可执行一次。刷新后回到原对话，先读取草稿再重新预览。
+
+**审批清单和聊天摘要有不同用途。** 工作台嵌入页会向 Frappe 获取完整列表，超过 6 项默认折叠。用户应展开后核对到最后一行。系统校验清单是否加载成功，不能判断人是否逐行阅读。请在采购工作台内完成审批。分配有误时先点“拒绝”，调整后重新提审。
+
+## 数据模型
+
+标准模型放在 [apps/procurement/senyuan/senyuan/doctype/](apps/procurement/senyuan/senyuan/doctype/)。外层 `senyuan` 是 Python 应用包，内层是业务模块。以台账为例，先读 [sy_ledger.json](apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.json) 中的 `fields`、`field_order`、`autoname` 和 `permissions`，再读 [sy_ledger.py](apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.py) 中的写入、状态和删除限制。
+
+| 对象 | 一条记录代表什么 | 如何关联 |
+| --- | --- | --- |
+| SY Plan | 一份计划及其原件、工作表清单、计划日期和导入时间 | `items` 指向原始需求子表 |
+| SY Plan Item | 计划中的一条需求，保留序号、编码、品名、规格、数量和供货时间 | 子行 `name` 追踪分配。同编码的两行也要分别保留 |
+| SY Ledger | 一条采购执行记录，有独立台账编号 | 可以手工新增、由计划生成或关联已有台账。同一需求可拆给多家 |
+| SY Supplier、SY Contract | 供应商、合同 | 多条台账可共用。到货、付款和发票按台账跟踪 |
+| SY Ledger Change | 一次修改中的一个字段变化 | 记录前后值、操作人、原因和事件号，时间见 `creation` |
+| SY Archive | 历史 Excel 导入留下的来源资料 | 日常审核归档仍保留原 SY Ledger 记录 |
+| SY Assistant Turn、SY Dialog Draft | 旧版助手的历史与核对进度 | 新版历史查 WeKnora，多轮草稿查 `wk_review.py` |
+
+### 哪些文件会自动生成
+
+- **标准 DocType**　开发站运行 `./manage dev-on`，从 Frappe Desk 在对应应用模块下新建或修改标准 DocType。框架写回模块目录，通常包含 `__init__.py`、模型 JSON 和 Python 控制器，还可能生成表单或测试骨架。仅在站点添加的 Custom Field 不会自动变成标准模型文件。查看 `git status` 核对写回路径。
+- **模型迁移**　新站安装应用或在目标站点执行 `bench --site <站点> migrate` 时同步数据库。已有业务数据先准备备份、补丁与回退方案。执行 `python3 scripts/schema.py` 从 JSON 更新[数据字典](docs/DATA_MODEL.md)，该命令只生成文档。
+- **采购工作台**　页面入口是 [procurement.py](apps/procurement/senyuan/www/procurement.py) 和 [procurement.html](apps/procurement/senyuan/www/procurement.html)。修改 [frontend/main.js](apps/procurement/senyuan/frontend/main.js) 及其导入的模块。`./manage frappe` 打包生成 `public/workbench.js`，提交源文件和生成结果，检查模板中的资源版本。不要手改打包产物。
+- **新增业务**　普通扩展字段先看 [extra_fields.py](apps/procurement/senyuan/extra_fields.py)。复杂校验、定制页面、审批和助手工具需要开发。新增独立应用先用 `./manage new-app sy_quality --title 质量管理 --dry-run` 检查路径与挂载。详见[开发指南](docs/DEVELOPMENT.md)。
+
+## 部署与发布
+
+### 新服务器第一次启动
+
+适用于空白环境。准备 Linux x86_64、systemd、Docker 和 Compose 插件、Python 3.12 及以上。主机依赖、代理、目录权限和端口要求见[首次部署](docs/INSTALL.md)。
 
 ```sh
+git clone https://github.com/S1mpleLIAO/sy-agent.git
+cd sy-agent
+cp .env.example .env
+# 按部署说明填写主机、允许访问的终端、管理邮箱和模型密钥
 ./manage up
 ./manage status --detail
 ```
 
-入口统一管理两个 Compose 项目，保留原有的数据库、附件卷和网络标识。Frappe 有 4 个常驻服务，WeKnora 有 7 个，技能执行时可以产生临时沙箱。单独执行根目录的 Docker Compose 只会操作 Frappe。KnowWork 已停用。其旧源码、配置、数据库和备份读取逻辑仅供回退，旧会话不会自动出现在新助手中。
+默认工作台入口为 `http://<服务器地址>:18384/procurement`，WeKnora 默认端口为 `18386`。从工作台左侧打开全屏和历史会话，顶部按钮打开侧栏。默认端口可在首装配置中调整。
 
-| 命令 | 用途 |
+[安装器](scripts/installer.py) 读取环境变量及版本锁，拉取并校验两套上游源码、构建镜像、创建站点。[工作区初始化](scripts/provision.py) 配置 OIDC、个人 MCP、模型、三个技能、五个工具和两项写入审批。再次执行 `./manage up` 会复用已就绪的站点。**新装得到空白系统**，迁移已有记录、附件和对话需另行恢复数据及配置。
+
+### 改完代码怎样生效
+
+| 改动 | 已有站点怎么发布 |
 | --- | --- |
-| `./manage up` | 先启动 Frappe，再检查助手镜像和站点配置、启动 WeKnora、校验并补齐采购成员 |
-| `./manage stop` | 先停助手再停 Frappe，保留持久卷 |
-| `./manage restart weknora` | 仅重启助手服务，也可选 frappe 或 all |
-| `./manage logs weknora` | 查看助手日志，追加 -f 持续查看。日志可能包含敏感信息 |
-| `./manage check` | 检查候选文件、数据字典及单元测试 |
-| `./manage sources` | 补全并校验两套上游源码 |
-| `./manage build-weknora` | 重新编译助手镜像，不切换运行中的容器 |
-| `./manage weknora` | 测试、构建并重建助手应用服务，保留数据库 |
-| `./manage frappe` | 编译工作台并重新加载采购应用 |
-| `./manage deploy` | 校验并部署两侧应用 |
-| `./manage dev-on`、`./manage dev-off` | 切换 Frappe 开发模式 |
+| 助手系统提示词、Skill | 在 WeKnora 管理端更新对应助手的提示词，导入并更新已安装的技能版本，检查助手已选中且技能状态为 `ready`。新开会话测试。首装会用 `scripts/provision.py` 合并基础提示词与草稿指令，请保持站点和仓库版本一致 |
+| 采购服务、工作台前端、Frappe 钩子 | `./manage frappe` 编译工作台、重新加载采购服务并清理缓存。标准字段变化另行执行站点迁移 |
+| 连接器、嵌入页、构建适配 | `./manage weknora` 做检查、构建并重建助手应用服务。首次进入嵌入页会按版本刷新个人工具元数据，参数变更后检查实际工具描述 |
+| 两侧代码一起变化 | `./manage deploy`。如果同时改了技能、助手配置、权限或数据库视图，逐项同步已有站点并核验 |
+| 只改文档或测试 | `./manage check` 即可，无需重建服务 |
 
-## 源码和镜像
+**新增工具示例**　若只是新增“按供应商汇总延期件”的问法，先检查 `query_procurement` 现有筛选、日期和分组能否表达。能表达就补 `sy-query` 示例。需要新增计算时，先在采购服务定义日期与状态口径，再补 `native.py` 的校验和查询、连接器参数及 Skill 示例。新增独立工具还要同步 `scripts/provision.py` 的 `TOOLS`、实际站点的授权与审批设置。新增写入操作必须有预览、本人单次审批、后端复核和审计，并检查 [审批视图](scripts/wk_views.sql.in) 对工具名的限制。
 
-[版本锁](frameworks/versions.json)指定仓库、提交和源码包校验值。上游目录与现场运行配置由 Git 忽略。修改业务请编辑 apps 和 extensions 下的源文件。运行目录中的部署副本可能在重新发布时被覆盖。
+### 源码、构建产物和数据分别放在哪
 
-- `frameworks/frappe/` 和 `frameworks/weknora/` 存放源码。Frappe 镜像由 scripts/upstream.py 构建。ERPNext 基础镜像提供运行环境，采购业务在自己的 Frappe 应用中。
-- `docker/weknora/` 的构建脚本使用 Rust 编译 AnyDoc，Go 编译服务端，Node 编译原生前端。文档解析服务复制同一版本的 Python 代码并校验导入。三个镜像复用锁定的官方运行层和第三方依赖。数据库、Redis、技能沙箱基础镜像继续使用预构建版本。
-- `scripts/wk_stack.py` 负责缺失镜像构建、渲染扩展、启动和成员同步。首次构建需要网络及足够磁盘空间。开发机通过 runtime/proxy.sh 设置构建代理。
-- `extensions/weknora/` 含连接器、技能、成员同步和嵌入资源。技能目录变化后，要在 WeKnora 重新导入并更新已安装的技能快照。模型、助手、历史消息与个人授权由站点保存。
-- `runtime/weknora/` 存放独立 Compose 配置、密钥、部署副本和编译缓存。开发机原 WeKnora 路径作为兼容链接保留。请勿提交此目录。
+| 位置 | 用途 | 是否进 Git |
+| --- | --- | --- |
+| `apps/`、`extensions/`、`scripts/`、`docker/` | 自研应用、框架扩展、安装运维脚本和构建模板 | 是 |
+| `frameworks/versions.json`、[docker/dependencies.json](docker/dependencies.json) | 上游仓库、锁定提交、源码归档摘要与基础依赖 | 是 |
+| `frameworks/frappe/`、`frameworks/weknora/` | 按锁拉取的上游源码。Frappe 复用 ERPNext 基础镜像依赖，移除 ERPNext 业务应用并重编资源。WeKnora 从源码构建服务端、网页和解析服务 | 否 |
+| `.env`、`runtime/`、Docker 数据卷 | 站点配置、模型凭据、数据库、附件、成员映射、运行副本和构建缓存 | 否，单独备份 |
 
-## 迁移与备份
+### 常用管理命令
 
-新服务器只用代码和环境文件可以建立空白系统。迁移旧站需要另行恢复两端数据库、附件、密钥、身份映射及配置。已有实例再次启动时复用原站，不能用首装命令重置管理员密码。
+在仓库根目录执行。单独启动根目录 Compose 只会涉及 Frappe。不要从上游示例目录再启一套服务。
 
-运行 `./manage backup all --dry-run` 检查前置条件。使用 `./manage backup weknora` 手动备份助手，或用 `./manage backup all` 同时备份采购和助手。使用 `./manage restore-test 备份编号 --database` 在隔离容器中检验数据库。恢复演练不会覆盖在线数据。归档中包含私密配置，需限制读取和传输。正式定时与异机备份默认关闭，备份内容与保留策略见 scripts/backup_ops.py 和 scripts/backup_store.py。
-
-## 新建独立业务应用
-
-用 `./manage new-app sy_quality --title 质量管理 --dry-run` 检查应用脚手架。正式创建去掉 --dry-run。开发模式下在 Desk 新建标准 DocType 时，对应模块写回 apps 目录。业务工作台、审批及 MCP 仍需单独开发和测试。
-
-## 新同事从这里开始
-
-采购代码在 `apps/procurement/senyuan/`。入口是 www/procurement.py、www/procurement.html 及 frontend/main.js。开发修改 frontend 源文件，发布时生成 public/workbench.js。采购计划和台账共用 services 里的业务校验。weknora.py 处理个人 OAuth 和预览确认，wk_membership.py 负责用户事件。助手不直接写采购数据库。
-
-## 数据结构
-
-**字段定义写在 DocType JSON 中。** 例如 [sy_ledger.json](apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.json) 定义采购台账。外层 `senyuan` 是 Python 应用包，内层 `senyuan` 是业务模块。`fields` 定义字段名、类型、标签和约束，`field_order` 定顺序，`autoname` 定编号，`permissions` 定权限。对应控制器 [sy_ledger.py](apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.py) 还检查台账写入入口、状态并禁止直接删除。
-
-| 数据对象 | 在本系统中的含义和关联 |
+| 命令 | 作用 |
 | --- | --- |
-| SY Plan | 一份计划，含编号、计划日期、原文件、工作表清单、导入信息。`items` 指向子表 |
-| SY Plan Item | 一条原始需求。保留序号、品名、规格、编码、数量和供货时间。以子行 `name` 追踪分配 |
-| SY Ledger | 一条采购执行记录。关联计划、供应商、合同和历史来源。支持手工记录、关联已有记录和一行拆多家 |
-| SY Supplier / SY Contract | 供应商和合同。多条台账可以引用同一份合同，发票、到货、付款在台账中跟踪状态 |
-| SY Ledger Change | 按字段保存更改前后值、操作人、原因和事件号。时间使用系统 `creation` |
-| SY Archive | 保存历史 Excel 原表和原始行信息。归档后的业务记录仍在 SY Ledger |
-| SY Assistant Turn | 兼容旧版采购对话。现行对话历史由 WeKnora 管理 |
-| SY Dialog Draft | 旧对话卡核对进度，保留用于兼容历史数据 |
+| `./manage up`、`./manage status --detail` | 启动两组服务、查看健康状态和开发模式 |
+| `./manage logs weknora`、`./manage logs frappe` | 分组查看日志。分享前去掉密钥、会话信息和业务内容 |
+| `./manage restart weknora`、`./manage stop` | 重启助手，或停止整套服务并保留卷。重启也可指定 `frappe`、`all` |
+| `./manage sources` | 补全并检查锁定的上游源码 |
+| `./manage build-frappe`、`./manage build-weknora` | 仅构建对应镜像，不切换正在运行的容器 |
+| `./manage dev-on`、`./manage dev-off` | 开启或关闭开发模式 |
+| `./manage backup all --dry-run` | 预检备份条件，不生成正式备份 |
 
-当前应用有 9 个模型、93 个定义字段，包含 1 个子表。校对范围是字段名和字段类型。完整明细见[自动生成的数据字典](docs/DATA_MODEL.md)。
+完整备份用 `./manage backup all`，隔离数据库演练用 `./manage restore-test <备份编号> --database`。迁移还要核对两端文件卷、站点密钥、成员映射及系统服务。正式定时与异机备份默认关闭。参见[运维](docs/OPERATIONS.md)、[构建](docs/BUILD.md)、[备份恢复](docs/BACKUP.md)、[升级回退](docs/UPGRADE.md)。
 
-### 哪些由框架生成，哪些是我们写的
+## 测试与排障
 
-1. 在独立开发站开启开发模式，通过 Desk 新建**标准** DocType 时，Frappe 通常生成模型目录、`__init__.py`、同名 JSON、控制器 `.py`，视类型和版本还可能产生表单 `.js` 与 `test_*.py` 骨架。[Frappe 官方建模教程](https://docs.frappe.io/framework/user/en/tutorial/create-a-doctype)
-2. 本项目交付的每个模型目录实际都有 `__init__.py`、`<名称>.json`、`<名称>.py`。已有记录能确认部分字段由历史脚本直接追加到 JSON。无法仅凭目录判断最初每个文件是否来自 Desk。用 `./manage status` 核对当前开发模式，具体步骤见[在后台创建标准 DocType](docs/BUILD.md#在后台创建标准-doctype)。
-3. 安装应用或执行 `bench --site <测试站点> migrate` 时，框架把模型定义同步到站点元数据和 `tabSY …` 数据表。标准表单、ORM 和资源接口由框架按元数据与权限提供。迁移不会生成供应商推荐、对话卡、业务审批或自定义台账页。[Frappe 迁移说明](https://docs.frappe.io/framework/user/en/bench/reference/migrate)
-4. 我们编写了业务方法、生命周期、页面、外部身份绑定、对话卡、Skill 和框架适配。`scripts/schema.py` 是本仓库的字典生成工具，只更新 Markdown，不改数据库。
+先跑与改动有关的测试，再执行仓库检查。以下命令从仓库根目录运行。
 
-## 沿一份计划读代码
+```sh
+python3 -B -m unittest discover -s tests -p 'test_wk_*.py'
+./manage check
+git diff --check
+```
 
-1. **导入**。工作台 `uploadPlan` 或 WeKnora 附件进入 `inspect_plan → parse_worksheet`，每份工作簿选一张需求表，保留全部原件。每批最多 10 份，每份最大 10 MB。`check_import` 与 `batch_import` 检查重号和内容，用户确认后 `services.plan_import.save_plan → services.plans.make_plan → services.documents.attach`。
-2. **选明细和供应商**。`api.recommend_suppliers → sourcing.candidates` 返回候选、疑似重复、冲突及 `bulkVendor`。缺编码可按品名与规格匹配，缺规格可按品名与编码匹配。历史依据有效、供应商唯一且无冲突时可以一键采用。原始行保持独立。
-3. **生成台账**。`services.ledger.generate` 核对剩余量和拆分，`sourcing.verify` 再查候选和已有台账。确认后创建台账或补充原记录的计划关联。`lifecycle.save` 计算状态并写变更记录。导入计划与生成台账分两次确认。
-4. **持续跟踪**。`api.change` 修改预计供货、到货、付款、发票等。到货、付款、结票全部完成后进入待审核，审核通过才归档。批量审核由 `batch_archive.archive_group` 处理。历史截止日归档是一次性迁移特例。
+`./manage check` 覆盖候选交付文件、忽略规则、模型字典、文档链接与单元测试。真实登录、浏览器审批和外部模型仍需在开发站用模拟数据联调。发布前复查实际暂存文件，排除凭据、业务样本、备份及日志。
+
+| 现象 | 先检查 |
+| --- | --- |
+| 改了 Skill，回答仍像旧版 | 核对当前工作区、实际选中的助手、已安装技能版本和助手的系统提示词。用新会话复测 |
+| 能对话但看不到采购工具 | 核对采购角色、成员同步、个人 OAuth 授权和 MCP 工具元数据。查看 `wk-procure` 日志 |
+| 附件已上传却找不到 | 核对同一账号、同一对话、45 分钟内、同名唯一和 `.xlsx` 格式。每批最多 10 份，每份最多 10 MB |
+| 只看到摘要，无法批准 | 从工作台打开助手，检查完整清单是否加载。升级后复核 `review.js` 的面板选择器、跨窗口来源和 Frappe 校验接口 |
+| 老页面的审批已失效 | 先查计划和已生成台账，再回原对话读取草稿、重新预览。不要重复点击提交 |
+| 换供应商后行数变化 | 按顺序核对操作类型、`revision`、返回的 `scope`、最终完整清单和入库记录 |
+
+**最小回归场景**　使用三行分别为 5、12、8 件的模拟计划。手工入口全选应生成 3 条共 25 件。助手使用另一份计划，走完上面的限定、追加、移除和换厂步骤，刷新并从历史恢复，再批准。应新增甲厂 5 件、乙厂 12 件，第 3 行剩余 8 件。另测 14 行长表、拒绝审批、跨页重复提交和两个普通账号互访。验收后清理模拟数据，保留正常审计记录。
+
+更多操作细节见 [WeKnora 助手维护](docs/WEKNORA.md) 和 [部署验收清单](docs/ACCEPTANCE.md)。

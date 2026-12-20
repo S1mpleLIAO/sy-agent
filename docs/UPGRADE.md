@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | Frappe 应用 | DocType、白名单、用户会话、MCP、容器 Python 路径 | 对照模型，复测登录、权限、导入、列表和确认 |
 | [原生助手](WEKNORA.md) | OIDC、回调格式、跨窗通信、工具授权、成员权限 | 验证普通采购员全屏与侧栏、身份切换、禁用与历史会话 |
+| [会话适配](../docker/weknora/with_session.py) | MCP 调用位置、内部连接器地址和会话、消息标识 | 构建后在两个对话中分别恢复草稿，互相隔离，旧审批不能重放 |
+| [审批清单](../extensions/weknora/frame/review.js) | 原生审批面板结构、完整明细和加载确认 | 展开 14 行核对末行，单独打开或列表加载失败时不可执行写入 |
 | [连接器](../extensions/weknora/server.py) | MCP 请求、文件绑定、审批字段、只读视图 | 验证跨用户拒绝、审批时效、两次确认及重放 |
 | [沙箱](../extensions/weknora/guard/gate.py) | Docker 协议、镜像标签、断网限制 | 检查三项技能 ready，验证新建快照、执行与回收 |
 

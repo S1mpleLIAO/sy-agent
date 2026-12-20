@@ -15,3 +15,11 @@
 .sy-inline .dialogue-title:before{font-size:19px}
 .sy-inline .dialogue-title:after{font-size:13px}
 }
+.sy-list{font-size:13px;line-height:1.55;overflow:auto;max-height:36vh;color:var(--td-text-color-primary);overflow-wrap:anywhere}
+.sy-list summary{color:var(--td-brand-color);cursor:pointer;font-weight:600;padding:5px 0}
+.sy-scroll{max-height:23vh;overflow:auto}
+.sy-list table{border-collapse:collapse;min-width:100%;font-size:13px;white-space:nowrap}
+.sy-list td,.sy-list th{text-align:left;border-bottom:1px solid #8883;padding:4px 9px;white-space:pre-wrap;min-width:52px;max-width:340px;overflow-wrap:anywhere}
+.sy-list th{position:sticky;top:0;background:var(--td-bg-color-container,#fff)}
+.sy-list small{color:var(--td-text-color-secondary)}
+.sy-wait .prompt-btn.is-primary,.sy-list+.prompt-args[hidden]{display:none!important}

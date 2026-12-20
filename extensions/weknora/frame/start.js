@@ -57,7 +57,23 @@
       sessionStorage.setItem(vault,JSON.stringify({...d,expire:Date.now()+90000}));
       location.replace(url.href);return;
     }
+    // OAuth metadata snapshots are per principal. Replace previous tool schemas on first use.
+    const stamp='sy.tools.v2.'+cfg.service+'.'+me.user.id;
+    if(!sessionStorage.getItem(stamp)){
+      await api(cfg.service+'/metadata/refresh',{});
+      sessionStorage.setItem(stamp,'1');
+    }
     await api('agents/'+cfg.agent);
+    window.addEventListener('message',async e=>{
+      if(e.source!==parent||e.origin!==parentOrigin||e.data?.source!=='sy-frappe'||e.data.type!=='signout')return;
+      try{
+        await fetch('/api/v1/auth/logout',{method:'POST',keepalive:true,
+          headers:{Authorization:'Bearer '+(storage.getItem('weknora_token')||d.token),'X-Tenant-ID':String(cfg.tenant),
+                   'Content-Type':'application/json'},body:'{}'});
+      } finally {
+        storage.clear();sessionStorage.removeItem(vault);sessionStorage.removeItem(stamp);post('signed-out');
+      }
+    });
     const seed={weknora_user:me.user,weknora_memberships:me.memberships,weknora_tenant:me.tenant||d.tenant,
        WeKnora_settings:{selectedAgentId:cfg.agent,isAgentEnabled:true,selectedAgentSourceTenantId:null}};
     for(const [key,value] of Object.entries(seed))storage.setItem(key,JSON.stringify(value));
@@ -70,6 +86,9 @@
     document.documentElement.classList.add('sy-inline');
     const link=document.createElement('link');link.rel='stylesheet';link.href='/sy-frame/layout.css';document.head.append(link);
     history.replaceState(history.state,'','/platform/creatChat');
+    const approval=document.createElement('script');
+    approval.src='/sy-frame/review.js';
+    document.head.appendChild(approval);
     launch();
     let count=0;
     const check=setInterval(()=>{

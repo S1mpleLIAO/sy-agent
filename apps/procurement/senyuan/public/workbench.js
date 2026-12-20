@@ -214,6 +214,28 @@
       $("wk-retry").onclick = connect;
       window.addEventListener("message", (e) => {
         if (!frame || e.origin !== origin || e.source !== frame.contentWindow || e.data?.source !== "sy-weknora") return;
+        if (e.data.type === "displayed" && /^[0-9a-f]{36}$/.test(e.data.handle)) {
+          const { handle, nonce } = e.data;
+          const target = e.source;
+          fetch("/api/method/senyuan.wk_review.displayed", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": document.querySelector("meta[name=csrf]").content },
+            body: JSON.stringify({ handle })
+          }).then((r) => r.ok ? r.json() : null).catch(() => null).then((res) => {
+            if (target === frame?.contentWindow)
+              target.postMessage({ source: "sy-frappe", type: "displayed", nonce, handle, ok: res?.message === true }, origin);
+          });
+          return;
+        }
+        if (e.data.type === "review" && /^[0-9a-f]{36}$/.test(e.data.handle)) {
+          const { handle, nonce } = e.data;
+          const target = e.source;
+          fetch("/api/method/senyuan.wk_review.details?handle=" + handle, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).catch(() => null).then((res) => {
+            if (target === frame?.contentWindow)
+              target.postMessage({ source: "sy-frappe", type: "review", nonce, handle, review: res?.message }, origin);
+          });
+          return;
+        }
         if (e.data.type === "identify") e.source.postMessage({ source: "sy-frappe", email: identity, mcpActive }, origin);
         if (e.data.type === "ready") {
           clearTimeout(timer);
@@ -265,6 +287,35 @@
     btn2.setAttribute("aria-expanded", String(!!mode));
     btn2.onclick = () => mode === "dock" ? hide() : show("dock");
     $("bar").lastElementChild.prepend(btn2);
+  }
+  var signout = "sy-wk-signout";
+  function closeAssistant() {
+    if (!frame) return Promise.resolve();
+    return new Promise((resolve) => {
+      const target = frame.contentWindow;
+      function finish() {
+        window.removeEventListener("message", listener);
+        clearTimeout(expire);
+        if (frame?.contentWindow === target) reset("账号已退出，请重新登录。");
+        resolve();
+      }
+      function listener(e) {
+        if (e.origin === origin && e.source === target && e.data?.source === "sy-weknora" && e.data.type === "signed-out") finish();
+      }
+      window.addEventListener("message", listener);
+      const expire = setTimeout(finish, 2800);
+      target.postMessage({ source: "sy-frappe", type: "signout" }, origin);
+    });
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key === signout) void closeAssistant();
+  });
+  async function signOutAssistant() {
+    try {
+      localStorage.setItem(signout, String(Date.now()));
+    } catch {
+    }
+    await closeAssistant();
   }
 
   // frontend/export/spreadsheet.js
@@ -458,6 +509,7 @@
     return fileDownload("contract", no);
   }
   async function logout() {
+    await signOutAssistant();
     const r = await fetch("/api/method/logout", {
       method: "POST",
       headers: {

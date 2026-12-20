@@ -9,7 +9,7 @@
 | 运行角色 | 构建方式 |
 |---|---|
 | Frappe 的 backend、frontend | [Dockerfile](../docker/frappe/Dockerfile)对比上游依赖文件，保留构建所需的 node_modules，替换框架目录，移除 ERPNext 应用目录，用 `bench build --app frappe --production --force` 重新编译资源。采购及后续独立应用由宿主机 `apps/` 挂载 |
-| WeKnora app | [编译脚本](../docker/weknora/compile.sh)用 Rust 构建 AnyDoc 静态库，用 Go 编译服务端，沿用兼容的运行层 |
+| WeKnora app | [编译脚本](../docker/weknora/compile.sh)用 Rust 构建 AnyDoc 静态库，编译 Go 服务端时只读挂载[带采购会话上下文的 MCP 适配文件](../docker/weknora/with_session.py)生成结果，沿用兼容的运行层 |
 | WeKnora frontend 和 docreader | 分别用 Node 构建原生网页、用同一提交替换解析服务代码并校验导入 |
 | wk-procure 和 wk-skill-gate | 复用采购镜像，分别挂载连接器和独立的沙箱网关 |
 | 数据库、缓存和离线沙箱 | 使用锁定的预构建依赖，见[采购模板](../docker/frappe/compose.yaml.in)、[助手模板](../docker/weknora/compose.yaml.in)和[首装配置](../scripts/wk_install.py) |

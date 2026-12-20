@@ -1,3 +1,4 @@
+import { signOutAssistant } from '../assistant/weknora.js';
 import { $, toast, error } from '../components/controls.js';
 import { ui } from '../state.js';
 import { render } from '../workspace/navigation.js';
@@ -81,6 +82,7 @@ function dlContract(no) {
   return fileDownload('contract', no);
 }
 async function logout() {
+  await signOutAssistant();
   const r = await fetch('/api/method/logout', {
     method: 'POST',
     headers: {

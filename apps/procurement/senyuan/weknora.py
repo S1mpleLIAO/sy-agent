@@ -5,8 +5,8 @@ from pathlib import Path
 import frappe
 from .access import check
 from .services import common as a
-from .services.tickets import take, token
-from .services.confirmation import prepare, _apply_confirmed
+from .wk_review import _review, run
+from .services.confirmation import prepare
 from .services.plan_import import inspect_plan
 
 
@@ -42,16 +42,8 @@ def late():
     frappe.flags.sy_weknora = True
 
 
-def _review(kind, result, summary):
-    if not result.get("ticket"):
-        return result
-    caption = str(summary)[:1500]
-    handle = token("wk_" + kind, dict(ticket=result["ticket"], summary=caption))
-    return dict(review=caption, ticket=handle, valid_minutes=10, warnings=result.get("warnings", []))
-
-
 def _imports(data):
-    files, summary, exceptions = [], [], []
+    files, summary, exceptions, full = [], [], [], []
     for item in data["files"]:
         x = inspect_plan(dict(item, batch=True))
         selected = item.get("selection") or {}
@@ -67,23 +59,29 @@ def _imports(data):
         files.append(dict(key=x["key"], no=x["no"], date=x["date"], src=origin))
         summary.append(f'{x["no"]} {x["date"]} {origin} 工作表《{x["sheet"]}》 {len(x["lines"])}行')
         for line in x["lines"]:
+            full.append([x["no"],line["n"],line["name"],line["spec"],line["code"],line["qty"],line["due"],line["note"],"、".join(line["flags"])])
             if line["flags"] or data.get("show_all"):
                 exceptions.append(dict(no=x["no"], **line))
     result = prepare(dict(kind="batch_import", files=files))
     if result["count"] != len(files):
         return dict(blocked=True, issues=[(r['no'],r['reason']) for r in result['rows'] if r['reason']])
     summary.append(f'异常或展开明细{len(exceptions)}行，疑似重复{len(result["warnings"])}项')
-    return dict(_review("import", result, "导入采购计划 " + " / ".join(summary)), lines=exceptions[:50])
+    return dict(_review("import",result,f"导入采购计划 {len(files)} 份，共 {len(full)} 行",
+                        ["计划","序号","品名","规格","编码","数量","供货","备注","提示"],full,
+                        summary+result["warnings"]),plans=summary,lines=exceptions[:50],line_count=len(full))
 
 
 def _ledger(data):
     from .dialog import get_plan
     from .services.suppliers import recommend_suppliers
-    batches, issues, new, notes = [], [], set(), []
+    batches, issues, new, notes, labels = [], [], set(), [], {}
     for spec in data["plans"]:
         plan = get_plan(spec["no"])
         lines = {str(l["n"]): l for l in plan["lines"] if float(l["remaining"]) > 0}
-        nums = spec.get("numbers") or [l["n"] for l in lines.values()]
+        nums = spec["numbers"]
+        a.require(all(str(n) in lines for n in nums),"所选行无余量，请核对原序号")
+        if plan.get("warning"):
+            notes.append([plan["no"],plan["warning"]])
         if not nums:
             return dict(blocked=True, reason=plan["no"]+" 已全部分配")
         d = dict(no=plan["no"], rev=plan["rev"], numbers=nums, vendors={}, parts={}, links={},
@@ -94,6 +92,11 @@ def _ledger(data):
             k = str(info["n"])
             l = lines[k]
             c = choices.get(k,{})
+            labels[(plan["no"],k)]=[l["spec"],l["code"]]
+            if c.get("extension"):
+                notes.append([plan["no"],k,"扩展字段",c["extension"]])
+            if c.get("reason"):
+                notes.append([plan["no"],k,"数量说明",c["reason"]])
             part = d["parts"][k] = dict(rev=l["allocRev"])
             if info["flags"]:
                 notes.append([plan["no"], k, [v["reason"] for v in info["flags"]]])
@@ -112,6 +115,12 @@ def _ledger(data):
                     v, part["bulk"] = info["bulkVendor"], True
                 if v:
                     d["vendors"][k] = v
+                    if part.get("bulk"):
+                        # Freeze adopted recommendations across supplier-only edits.
+                        if k not in choices:
+                            spec["choices"].append(dict(n=int(k),vendor=v))
+                        else:
+                            c["vendor"]=v
                     if rows:
                         part["rows"] = rows
                     if c.get("reason"):
@@ -130,10 +139,12 @@ def _ledger(data):
         return dict(blocked=True, need_choices=issues[:30], count=len(issues), new_suppliers=sorted(new))
     result = prepare(dict(kind="generate",batches=batches))
     summary = result["summary"]
-    caption = "生成或关联台账 " + str(len(summary)) + "项 " + " / ".join(" ".join(map(str,row)) for row in summary[:12])
+    caption = f"生成或关联台账 共 {len(summary)} 项"
     if new:
-        caption = "新增供应商 " + "、".join(sorted(new)) + " " + caption
-    return dict(_review("ledger", result, caption), details=summary[:50], alerts=notes[:25])
+        notes.insert(0, "新增供应商 "+ "、".join(sorted(new)))
+    full=[row[:3]+labels[(row[0],str(row[1]))]+row[3:] for row in summary]
+    return dict(_review("ledger",result,caption,["计划","序号","品名","规格","编码","操作","供应商或原因","数量"],
+                        full,notes+result["warnings"]),details=summary[:50],total=len(summary),alerts=notes[:25])
 
 
 @frappe.whitelist(methods=["POST"])
@@ -147,11 +158,4 @@ def invoke(action, data=None):
     if action == "query_procurement":
         from .native import query, fields
         return fields() if d.get("scope") == "fields" else query(d)
-    if action == "preview_import":
-        return _imports(d)
-    if action == "preview_ledger":
-        return _ledger(d)
-    a.require(action in ("confirm_import","confirm_ledger"), "采购工具不存在")
-    payload = take("wk_" + action.split("_")[1], d["ticket"])
-    a.require(d["review"] == payload["summary"], "核对内容已变化，请重新预览")
-    return _apply_confirmed(payload["ticket"])
+    return run(action,d,_imports,_ledger)

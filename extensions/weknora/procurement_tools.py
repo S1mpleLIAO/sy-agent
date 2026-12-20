@@ -26,13 +26,14 @@ choice=obj(n='integer',vendor='string',link='string',reviewed='boolean',separate
 choice['properties']['split']=seq(obj(vendor='string',qty='string'))
 plan=obj(no='string',add_supplier='boolean')
 plan['properties'].update(numbers=seq(dict(type='integer')),choices=seq(choice))
-led=obj()
+led=obj(operation='string',revision='string')
+led['properties']['operation']['enum']=['replace','all','add','remove','assign','inspect','resume']
 led['properties']['plans']=seq(plan)
 tools=[
     tool('query_procurement','查询采购计划 plan、台账 ledger 或 fields 字段。filters.no 是计划编号。只读。',q,['scope']),
     tool('preview_import','核验当前用户刚上传的计划 Excel。filenames 为完整文件名数组。缺工作表或出处时向用户询问，selections 传 filename、sheet 工作表、src 出处。返回待确认摘要和凭据。',imp,['filenames']),
     tool('confirm_import','确认导入采购计划。必须逐字传入预览的 review、ticket，用户批准后才导入。',obj(review='string',ticket='string'),['review','ticket']),
-    tool('preview_ledger','预览台账与推荐。plans 传计划数组，no 计划号，numbers 可选行号，choices 指定行 n 和 vendor 或 link 或 split，新供应商需 add_supplier。',led,['plans']),
+    tool('preview_ledger','草稿：首次指定行用 operation=replace 和 plans:[{no,numbers:[1],choices:[{n:1,vendor:厂名}]}]。仅明确全部用 all 且不传 numbers。后续必须传最新 revision，追加 add，移除 remove，只换厂 assign。inspect 只读草稿，resume 重新预览原分配，二者不传 plans。新增厂须在计划传 add_supplier=true。',led,['operation']),
     tool('confirm_ledger','确认生成或关联采购台账。必须逐字传入预览的 review、ticket，用户批准后才写入。',obj(review='string',ticket='string'),['review','ticket'])]
 
 def rows(sql,params):
@@ -44,8 +45,8 @@ def rows(sql,params):
     finally:
         db.close()
 
-def excel(email,filename):
-    matches=rows('SELECT DISTINCT physical_path FROM procurement.files WHERE email=%s AND file_name=%s',(email,filename))
+def excel(email,filename,thread):
+    matches=rows('SELECT DISTINCT physical_path FROM procurement.files WHERE email=%s AND file_name=%s AND session_id=%s',(email,filename,thread))
     if len(matches)!=1:
         raise ValueError('未找到本人最近45分钟内唯一的同名附件，请核对文件名，重名时请改名上传')
     path=matches[0][0].split('local://')[-1].lstrip('/')
@@ -93,16 +94,23 @@ def dispatch(x,bearer,ret,forward):
         return send(dict(isError=fail,content=[dict(type='text',text=text)]))
     try:
         email=invoke('who',{})['email']
+        args=dict(args)
+        context=args.pop('_sy_context',{}) or {}
+        thread=context.get('session')
+        if name!='query_procurement' and not (thread and context.get('message')):
+            raise ValueError('请从本人采购会话操作')
         if name=='preview_import':
             names=args['filenames']
             if not isinstance(names,list) or not 0<len(names)<=10:raise ValueError('请选择1至10个文件')
             sel={s['filename']:s for s in args.get('selections',[])}
             if not set(sel)<=set(names):raise ValueError('工作表选择与文件名不一致')
-            args=dict(files=[dict(excel(email,n),sheet=sel.get(n,{}).get('sheet'),
+            args=dict(files=[dict(excel(email,n,thread),sheet=sel.get(n,{}).get('sheet'),
                        selection=sel.get(n,{})) for n in names],show_all=args.get('show_all') is True)
         if name.startswith('confirm_'):
-            allowed=rows('SELECT args FROM procurement.approved WHERE email=%s AND op=%s',(email,name))
+            allowed=rows('SELECT args FROM procurement.approved WHERE email=%s AND op=%s AND session_id=%s',(email,name,thread))
             if not any(row[0]==args for row in allowed):raise ValueError('没有找到本人对本次预览的单次批准，请重新预览并选择仅本次允许')
+        if name!='query_procurement':
+            args['_context']=context
         result=invoke(name,args)
         return content(json.dumps(result,ensure_ascii=False,default=str))
     except (ValueError,KeyError) as e:

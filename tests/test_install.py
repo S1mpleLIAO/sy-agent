@@ -21,6 +21,12 @@ class InstallTest(unittest.TestCase):
         self.base='SY_SERVER_IP=127.0.0.2\nSY_CLIENT_IP=127.0.0.1\nWEKNORA_ADMIN_EMAIL=admin@example.org\nDEEPSEEK_API_KEY=test\nSILICONFLOW_API_KEY=test\n'
         self.env.write_text(self.base)
 
+    def test_new_agent_includes_draft_instructions_once(self):
+        import provision
+        rules=(ROOT/'extensions/weknora/ops/draft-prompt.txt').read_text().strip()
+        self.assertTrue(rules)
+        self.assertEqual(provision.PROMPT.count(rules),1)
+
     def test_literal_env_and_defaults(self):
         self.env.write_text(self.base+"FRAPPE_ADMIN_PASSWORD='literal$(never_run)#ok'\n")
         parsed=installer.settings(self.env)
