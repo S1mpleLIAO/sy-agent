@@ -242,6 +242,70 @@ class DialogBatch(unittest.TestCase):
         self.prepare.assert_not_called()
 
 
+class DialogDraftTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = dialog.dialog_drafts
+        self.store = {}
+        self.issue = Mock(return_value={"ticket": "ticket"})
+        self.approve = Mock(return_value={"kind": "import", "plan": "original", "turn": "run-4", "ids": []})
+
+        def store(key, snapshot):
+            version = str(1 + int(self.store.get(key, ("0", None))[0]))
+            self.store[key] = version, snapshot
+            return version
+
+        for stub in [
+            patch.object(self.mod, "_key", side_effect=lambda t: t),
+            patch.object(self.mod, "_get", side_effect=lambda key, **kw: self.store.get(key, ("0", None))),
+            patch.object(self.mod, "_save", side_effect=store),
+            patch.object(self.mod, "frappe", Record(db=Mock(), session=Record(user="a"), has_permission=lambda *a, **k: True)),
+        ]:
+            stub.start()
+            self.addCleanup(stub.stop)
+
+    def dispatch(self, action, v="0", thread="one", **data):
+        return self.mod.dispatch(action, thread, dict(data, draftVersion=v), self.issue, self.approve)
+
+    def test_cancel_does_not_reopen_an_old_version(self):
+        self.dispatch("draft_save", snapshot={"stage": "import", "files": [{"name": "a.xlsx", "size": 12}]})
+        self.assertIsNone(self.dispatch("draft_read", thread="two")["snapshot"])
+        self.dispatch("draft_save", "1", snapshot={"stage": "idle", "turn": "run-1"})
+        for action in ("draft_save", "preview", "approve"):
+            self.assertEqual(self.dispatch(action, "1"), {"outdated": True})
+        self.assertEqual(self.dispatch("approve", "2"), {"outdated": True})
+        self.assertEqual(self.dispatch("draft_read")["snapshot"], {"stage": "idle", "turn": "run-1"})
+        self.issue.assert_not_called()
+        self.approve.assert_not_called()
+
+    def test_import_restores_metadata_but_never_authority_or_bytes(self):
+        f = dict(name="a.xlsx", size=12, sheet="计划", path="input/a.xlsx", skip=True,
+                 meta={"no": "YY-1", "date": "2026-12-01", "src": "液压"}, ack=True, filedata="unused")
+        self.dispatch("draft_save", snapshot=dict(stage="import", turn="run-4", files=[f], ticket="unused"))
+        result = self.dispatch("draft_read")["snapshot"]
+        self.assertEqual(result["files"][0]["meta"], f["meta"])
+        self.assertTrue(result["files"][0]["skip"])
+        self.assertNotIn("ticket", result)
+        self.assertNotIn("ack", result["files"][0])
+        self.assertNotIn("filedata", result["files"][0])
+        receipt = self.dispatch("approve", "1")
+        self.assertEqual(receipt["draftVersion"], "2")
+        self.assertEqual(self.dispatch("draft_read")["snapshot"]["stage"], "done")
+        self.assertEqual(self.dispatch("approve", "1"), {"outdated": True})
+        self.approve.assert_called_once()
+
+    def test_preview_must_match_the_actual_saved_selection(self):
+        row = {"vendor": "模拟厂", "qty": "5"}
+        line = dict(n="1", rev="a", rows=[row], selected=True, link="")
+        body = dict(stage="review", plans=[dict(no="P", rev="r", lines=[line])])
+        batch = dict(no="P", rev="r", numbers=[1], parts={"1": dict(rev="a", rows=[row])})
+        self.assertTrue(self.mod._matches(body, dict(kind="generate", batches=[batch])))
+        for changed in ({"numbers": [1, 2]}, {"rev": "old"}, {"parts": {"1": dict(rev="a", rows=[])}}):
+            self.assertFalse(self.mod._matches(body, dict(kind="generate", batches=[dict(batch, **changed)])))
+        self.store["one"] = ("1", dict(body, blocked=True))
+        self.assertEqual(self.dispatch("preview", "1", kind="generate", batches=[batch]), {"outdated": True})
+        self.issue.assert_not_called()
+
+
 if __name__=='__main__':
     unittest.main()
 

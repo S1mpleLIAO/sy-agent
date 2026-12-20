@@ -132,7 +132,11 @@ def _matches(body, data):
             link = batch.get("links", {}).get(k, {}).get("id", "")
             if link != line["link"] or part.get("rev") != line["rev"]:
                 return False
-            if not link and part.get("rows") != [dict(r, vendor=r["vendor"].strip()) for r in line["rows"]]:
+            if not link and (
+                part.get("rows") != [dict(r, vendor=r["vendor"].strip()) for r in line["rows"]]
+                or part.get("reason", "") != line.get("reason", "").strip()
+                or part.get("extension", {}) != line.get("extension", {})
+            ):
                 return False
     return True
 
@@ -144,6 +148,7 @@ def dispatch(action, thread, data, issue, approve):
         return dict(version=version, snapshot=_readable(body))
 
     expected = data.get("draftVersion")
+    a.require(isinstance(expected, str) and expected, "核对单已失效，请刷新页面后继续")
     if action == "draft_save" and expected == "0":
         # MariaDB. Two first writers must lock the same row even before a checkpoint exists.
         user = frappe.session.user

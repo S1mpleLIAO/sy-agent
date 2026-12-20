@@ -55,7 +55,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   useEffect(() => {
     let live = true;
     void (async () => {
-      let draft;
+      let draft: Awaited<ReturnType<typeof sync.read>>;
       try {
         [draft] = await Promise.all([sync.read(), refresh()]);
       } catch {
@@ -231,7 +231,11 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
         resolveSignal(signal);
         return;
       }
-      if (!turns.includes(restored.current)) return;
+      if (!turns.includes(restored.current)) {
+        // The second tab may receive the draft update before KnowWork replays that turn.
+        resolveSignal(signal);
+        return;
+      }
       restored.current = '';
     }
     seen.current = signal;

@@ -12,7 +12,7 @@ import { Senyuan } from './Senyuan';
 import { groupOf, listThreads, type Thread } from './history';
 import './History.css';
 
-type Props = { config: EmbedConfig; latest?: string };
+type Props = { config: EmbedConfig; latest?: string; tabKey: string };
 
 function HistoryList({
   proc,
@@ -133,7 +133,7 @@ function HistoryList({
 }
 
 const narrow = () => window.matchMedia('(max-width: 760px)');
-export function SyAssistant({ config, latest }: Props) {
+export function SyAssistant({ config, latest, tabKey }: Props) {
   const [proc, setProc] = useState(false);
   const [compact, setCompact] = useState(() => narrow().matches);
   const [collapsed, setCollapsed] = useState(false);
@@ -141,6 +141,12 @@ export function SyAssistant({ config, latest }: Props) {
   const open = compact ? drawer : !collapsed;
   const [procId, setProcId] = useState<string>();
   const [generalId, setGeneralId] = useState(latest);
+  useEffect(() => {
+    try {
+      if (generalId) sessionStorage.setItem(tabKey, generalId);
+      else sessionStorage.removeItem(tabKey);
+    } catch { /* The server can still resume drafts from history. */ }
+  }, [tabKey, generalId]);
   const [ctx, setCtx] = useState<{ id: string; context?: ChatContext }>();
   useEffect(() => {
     function update(e: Event) {

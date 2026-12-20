@@ -159,6 +159,14 @@ flowchart TB
 
 [服务端扩展](extensions/knowwork/server/sy_kw) 使用 Python 包元数据注册。会话沙箱、插件试装使用 KnowWork 的 Docker 实现。[本机适配服务](docker/knowwork/guard.py) 按固定配置创建两类临时容器。它需要访问宿主 Docker 套接字，随版本升级单独检查。只在 KnowWork 后台试装插件不会改变上述页面或采购权限。
 
+### 在对话里接着办理采购
+
+看到“草稿已自动保存”后，可以刷新或从历史记录切换对话。原始 Excel 留在 KnowWork，返回时重新读取所选工作表，恢复编号、日期、出处和排除项。生成台账时重新获取计划、可分配余量和供应商候选，核对版本后恢复选择范围、供应商、拆分数量、关联和普通扩展字段。计划或余量变化会停止恢复，避免沿用过期分配。补充上传的附件需重选，人工确认需重新勾选。确认导入或生成后显示回执，结束核对后清除草稿内容。
+
+- [会话桥](apps/procurement/senyuan/dialog.py) 只允许当前浏览器会话提交。由 [草稿服务](apps/procurement/senyuan/services/dialog_drafts.py) 绑定账号、对话和版本。写入草稿、预览与确认均锁定同一行检查版本，确认后在同一事务内写回执并更新版本。取消也保留新的版本号，旧页面无法复活记录。
+- [同步逻辑](extensions/knowwork/web/src/useDraftSync.ts) 串行保存，标签页间仅通知变更。切回页面和定时检查会向服务端校验版本。出现冲突时旧页停止操作，点击“载入最新进度”查看最新结果。浏览器会话存储仅记录本标签页上次打开的会话编号，重新进入时用当前账号验证。
+- 老站点首次更新到包含此模型的版本时，先在项目根目录执行 `docker compose exec -T -u 1000 backend bench --site procurement.localhost reload-doc senyuan doctype sy_dialog_draft`，再执行 `./manage deploy`。新站安装应用时自动创建模型。更新前还没有保存到服务器的旧页面输入无法补回。
+
 ## 二、项目目录与数据结构
 
 ```text
@@ -179,7 +187,7 @@ apps/procurement/
   senyuan.pth                    当前容器加载应用源码的路径
   senyuan/
     hooks.py                     安装角色、应用入口和请求校验
-    senyuan/doctype/             8 个标准 DocType 的定义与控制器
+    senyuan/doctype/             9 个标准 DocType 的定义与控制器
     www/                         工作台页面、成员票据入口
     frontend/                    原生 JS 模块，主入口为 main.js
     public/                      样式、共享批量组件与工作台构建结果
@@ -209,8 +217,9 @@ scripts/  tests/  docs/          源码组装、校验、测试、交接文档
 | SY Ledger Change | 按字段保存更改前后值、操作人、原因和事件号。时间使用系统 `creation` |
 | SY Archive | 保存历史 Excel 原表和原始行信息。归档后的业务记录仍在 SY Ledger |
 | SY Assistant Turn | 兼容旧版采购对话。现行对话历史由 KnowWork 管理 |
+| SY Dialog Draft | 每个采购账号、每个 KnowWork 对话一份当前核对进度，含版本和可恢复内容 |
 
-当前应用有 8 个模型、91 个定义字段，包含 1 个子表。校对范围是字段名和字段类型。完整明细见[自动生成的数据字典](docs/DATA_MODEL.md)。
+当前应用有 9 个模型、93 个定义字段，包含 1 个子表。校对范围是字段名和字段类型。完整明细见[自动生成的数据字典](docs/DATA_MODEL.md)。
 
 ### 哪些由框架生成，哪些是我们写的
 

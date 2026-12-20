@@ -17,7 +17,7 @@ function announce(id: string) {
 export function useDraftSync(id: string) {
   const [warning, warn] = useState('');
   const [saving, pending] = useState(false);
-  const state = useRef({ version: '', seq: 0, stale: false, checking: false }).current;
+  const state = useRef({ version: '', seq: 0, stale: false, checking: false, approving: false, recheck: false }).current;
 
   function stop(message = conflict) {
     state.stale = true;
@@ -32,16 +32,24 @@ export function useDraftSync(id: string) {
     return r.snapshot;
   }
   async function check() {
-    if (state.stale || state.checking || !state.version || changes.has(id)) return;
+    if (state.stale || state.approving || !state.version || changes.has(id)) return;
+    if (state.checking) {
+      state.recheck = true;
+      return;
+    }
     state.checking = true;
     const version = state.version;
     try {
       const r = await call<Reply>(id, 'draft_status');
-      if (!changes.has(id) && version === state.version && r.version !== version) stop();
+      if (!state.approving && !changes.has(id) && version === state.version && r.version !== version) stop();
     } catch {
       // The server enforces the same check on every write even if this notification failed.
     } finally {
       state.checking = false;
+      if (state.recheck) {
+        state.recheck = false;
+        void check();
+      }
     }
   }
   useEffect(() => {
@@ -88,7 +96,13 @@ export function useDraftSync(id: string) {
     const seq = state.seq;
     await changes.get(id);
     if (seq !== state.seq || state.stale || !state.version) throw Error('核对单已失效');
-    const result = await call<Reply & T>(id, action, { ...(data as object), draftVersion: state.version });
+    let result: Reply & T;
+    if (action === 'approve') state.approving = true;
+    try {
+      result = await call<Reply & T>(id, action, { ...(data as object), draftVersion: state.version });
+    } finally {
+      if (action === 'approve') state.approving = false;
+    }
     if (result.outdated) {
       stop();
       throw Error(conflict);

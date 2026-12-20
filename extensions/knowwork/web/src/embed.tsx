@@ -10,7 +10,7 @@ import { createRoot } from 'react-dom/client';
 import { useState, useEffect } from 'react';
 import { BrowserRouter } from 'react-router';
 import { Providers } from '@knowwork/web/app/Providers';
-import { listConversations } from '@knowwork/web/api/conversations';
+import { getConversation, listConversations } from '@knowwork/web/api/conversations';
 import { fetchEmbedConfig, type EmbedSession, type EmbedConfig } from '@knowwork/web/api/embed';
 import { setEmbedToken } from '@knowwork/web/api/embedAuth';
 import { request, seg } from '@knowwork/web/api/http';
@@ -22,7 +22,7 @@ import { parentOrigin } from './origin';
 
 // This entry hosts the stock EmbeddedChat. Other embed modes and admin routes use stock index.html.
 function ProcurementEmbed(){
-  const [ready, show] = useState<{ config: EmbedConfig; latest?: string }>();
+  const [ready, show] = useState<{ config: EmbedConfig; latest?: string; tabKey: string }>();
   const [failed, fail] = useState(false);
   useEffect(()=>{
     let stopped=false;
@@ -43,7 +43,16 @@ function ProcurementEmbed(){
         Math.max(30,session.expiresAt-Date.now()/1000-600)*1000);
       if(first){
         const page=await listConversations();
-        if(!stopped) show({config,latest:page.items[0]?.id});
+        const tabKey = ['sy:active', session.workspaceId, session.channelId].join(':');
+        let latest = page.items[0]?.id;
+        // Only remember the active id in this tab. Revalidate it under the current identity.
+        try {
+          const saved = sessionStorage.getItem(tabKey);
+          if (saved && /^[a-zA-Z0-9_.:-]{1,160}$/.test(saved) &&
+              (page.items.some(c => c.id === saved) || (await getConversation(saved))?.id === saved))
+            latest = saved;
+        } catch { /* Deleted, no longer visible or storage unavailable. */ }
+        if (!stopped) show({ config, latest, tabKey });
       }
     }
     async function open(){
