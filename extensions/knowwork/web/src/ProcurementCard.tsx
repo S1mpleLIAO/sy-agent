@@ -30,6 +30,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   const [reviewBlocked, blockReview] = useState(false);
   const [resolvedSignal, resolveSignal] = useState('');
   const [selectedFiles, pickFiles] = useState<AttachmentChip[]>([]);
+  const [reviewStatus, reportReview] = useState('正在核对分配');
   const [importSummary, report] = useState('');
   const [loaded, ready] = useState(false);
   const [filter, filterBy] = useState('');
@@ -97,9 +98,9 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
     move('planList');
   }
 
-  async function loadGroup(no: string, numbers?: string[], previous?: Group, rev?: string) {
+  async function loadGroup(no: string, numbers?: string[], previous?: Group, rev?: string, replacing = false) {
     const plan = await api<Plan>('plan', { no });
-    if (plan.no !== no || (rev && rev !== plan.rev) || (previous && previous.plan.rev !== plan.rev))
+    if (plan.no !== no || (rev && rev !== plan.rev) || (!replacing && previous && previous.plan.rev !== plan.rev))
       throw Error('采购计划已变更，请重新指定生成范围');
     const filter = numbers && new Set(numbers);
     const selected = plan.lines
@@ -110,7 +111,10 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
     const match = selected.length
       ? await api<Match>('matches', { no: plan.no, rev: plan.rev, numbers: selected.map(Number) })
       : { matches: [], suppliers: [], fields: [] };
-    return group(plan, match, selected, previous);
+    // Explicit replacements may recover from a changed plan, but must drop edits to the old revision.
+    const carry = previous?.plan.rev === plan.rev ? previous : undefined;
+    if (previous && !carry) tell('计划版本已更新，已按最新明细重新匹配，请核对分配。');
+    return group(plan, match, selected, carry);
   }
   async function loadPlans(names: string[], offer?: ReturnType<typeof offerScope>, reload = false) {
     if (!names.length || names.length > 10) throw Error('请选择 1 至 10 份计划');
@@ -118,7 +122,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
     for (const no of names) {
       const previous = groups.find((g) => g.plan.no === no);
       const draft = await loadGroup(no, reload ? previous!.selected : offer?.numbers,
-        offer ? previous : undefined, offer?.rev);
+        offer ? previous : undefined, offer?.rev, offer?.operation === 'replace');
       if (offer && latestSignal.current !== signal) return;
       result.push(offer?.picks.length ? applyPicks(draft, offer.picks, tell) : draft);
     }
@@ -131,6 +135,8 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
       throw Error('当前核对范围不可用，请明确指定计划和完整的生成范围');
     let updated = target;
     if (scope.operation === 'add' || scope.operation === 'remove') {
+      if (scope.operation === 'add' && scope.picks.some((p) => target.selected.includes(p.line)))
+        throw Error('追加行中包含已选择的行，不能覆盖原分配。请核对后重新指定完整范围。');
       const next = deltaSelection(target, scope.operation, scope.numbers!);
       updated = await loadGroup(target.plan.no, next, target, scope.rev);
       if (latestSignal.current !== signal) return;
@@ -184,9 +190,9 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
       if (a.kind === 'generate') {
         const scope = offerScope(a);
         if (scope.operation === 'remove' || scope.operation === 'add' ||
-            (step === 'review' && scope.operation === 'assign')) {
+            (scope.operation === 'assign' && (step === 'review' || a.operation === 'assign'))) {
           await applyDelta(scope);
-        } else if (scope.no && (step === 'idle' || step === 'done' || (step === 'review' && scope.numbers))) {
+        } else if (scope.no && (step === 'idle' || step === 'done' || (step === 'review' && (scope.numbers || a.operation === 'replace')))) {
           // An explicit scope replaces all previous plans, including a batch-import review.
           await loadPlans([scope.no], scope);
         } else if (step === 'idle' || step === 'done') {
@@ -234,7 +240,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
   const snapshot = step === 'review'
     ? reviewBlocked || reviewingOffer
       ? { label: '生成范围待重新核对', text: '旧草稿已停用，请明确计划和完整生成范围。' }
-      : ledgerContext(groups)
+      : ledgerContext(groups, reviewStatus)
     : step === 'import' && importSummary ? { label: importSummary, text: importSummary }
     : step === 'done' && receipt ? receiptContext(receipt) : undefined;
   const label = snapshot?.label;
@@ -366,6 +372,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
         )}
         {step === 'review' && !reviewBlocked && !reviewingOffer && (
           <LedgerReview
+            report={reportReview}
             groups={groups}
             setGroups={setGroups}
             api={api}

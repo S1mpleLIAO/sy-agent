@@ -72,6 +72,8 @@ export function applyPicks(g: Group, picks: Pick[], tell: (text: string) => void
     const d = result[p.line],
       l = byNum.get(p.line);
     if (!d || !l || !picked.has(p.line)) throw Error('指定行不在当前选择中，请核对生成范围');
+    if (!p.link && d.rows.length > 1 && p.rows.some((r) => !r.qty))
+      throw Error('该行已拆分，请明确各家数量或指定合并数量，再重新核对范围。');
     const link =
       p.link &&
       m.matches.find((c) => String(c.n) === p.line)?.possible.some((x) => x.id === p.link && !x.blocked)

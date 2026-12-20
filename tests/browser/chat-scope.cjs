@@ -20,6 +20,7 @@ async function check(browser, scenario) {
   page.setDefaultTimeout(8000)
   const offers = new Map(), events = [], matches = [], previews = [], approvals = [], errors = []
   page.on('pageerror', e => errors.push(e.message))
+  let revision = 'v1'
   let releasePreview
   const heldPreview = new Promise(resolve => { releasePreview = resolve })
   function reply(proposal, method, failed = false) {
@@ -77,7 +78,7 @@ async function check(browser, scenario) {
             { kind:'batch_import', plans, plan:plans[0], ids:[], links:0, time:'12:00', turn:'run-1' }
           ] : [])
           if (action === 'offer') return ok(offers.get(data.ref))
-          if (action === 'plan') return ok({ no:data.no, rev:'v1', date:'2026-12-18', src:'样例', lines })
+          if (action === 'plan') return ok({ no:data.no, rev:revision, date:'2026-12-18', src:'样例', lines })
           if (action === 'matches') {
             matches.push([data.no, data.numbers])
             return ok({ fields:[], suppliers:['样例甲', '样例乙', '样例丙'],
@@ -114,10 +115,19 @@ async function check(browser, scenario) {
     const composer = f.locator('textarea,[contenteditable=true]').first()
     await composer.fill('核对采购计划')
     if (scenario === 'batch') reply({ kind:'import' })
+    else if (scenario === 'replay') reply({ ...initial, operation:'assign' })
     else if (scenario === 'legacy') reply({ kind:'generate', no:plans[0], numbers:[], picks:[pick] })
     else if (['stopped', 'late'].includes(scenario)) reply({ ...offer, numbers:[] })
     else reply(initial)
     await composer.press('Enter')
+    if (scenario === 'replay') {
+      // On reload KnowWork replays the last proposal, but the wider draft no longer exists.
+      await card.getByRole('alert').or(confirm).first().waitFor()
+      assert.equal(await confirm.count(), 0, 'a supplier edit without its original draft must never create a narrower scope')
+      assert.deepEqual(previews, [])
+      assert.match(await card.innerText(), /完整.*范围/)
+      return
+    }
     if (scenario === 'stopped') {
       await confirm.waitFor()
       assert.deepEqual(scope(), [[plans[0], [1, 2, 7]]])
@@ -183,6 +193,43 @@ async function check(browser, scenario) {
       assert.deepEqual(matches, [[plans[0], [2]]], 'first proposal must only request the assigned line')
       assert.deepEqual(scope(), [[plans[0], [2]]])
       assert.equal(await card.getByLabel('第2行供应商1').inputValue(), '样例乙')
+      if (scenario === 'all') {
+        await propose({ ...offer, operation:'replace', numbers:[] })
+        await confirm.waitFor()
+        assert.deepEqual(scope(), [[plans[0], [1,2,7]]], 'explicit whole-plan replacement must supersede a narrow draft')
+        return
+      }
+      if (scenario === 'updated') {
+        revision = 'v2'
+        await propose({ ...offer, operation:'add', rev:revision, numbers:[7] })
+        await card.getByRole('alert').waitFor()
+        assert.equal(await confirm.count(),0)
+        await propose({ ...offer, operation:'replace', rev:revision, numbers:[2,7] })
+        await card.getByRole('alert').or(confirm).first().waitFor()
+        assert.equal(await confirm.count(),1,'an explicit fresh selection should recover from plan changes')
+        assert.deepEqual(scope(), [[plans[0], [2,7]]])
+        assert.equal(previews.at(-1)[0].vendors[2], '样例甲', 'v1 allocation must not carry over')
+        return
+      }
+      if (scenario === 'empty') {
+        await propose({ ...offer, operation:'remove' })
+        await f.locator('.kw-chat-context').filter({hasText:'已选 0 条'}).waitFor()
+        assert.doesNotMatch(await f.locator('.kw-chat-context').innerText(), /待确认生成/)
+        assert.equal(await confirm.count(),0)
+        return
+      }
+      if (scenario === 'overlap' || scenario === 'collapse') {
+        const split = { ...pick, rows:[{vendor:'样例甲',qty:'4'},{vendor:'样例乙',qty:'6'}] }
+        await propose({ ...initial, operation:'assign', picks:[split] })
+        await confirm.waitFor()
+        assert.equal(previews.at(-1)[0].parts['2'].rows.length,2)
+        const count = previews.length
+        await propose({ ...offer, operation:scenario === 'overlap' ? 'add' : 'assign', picks:[pick] })
+        await card.getByRole('alert').or(confirm).first().waitFor()
+        assert.equal(previews.length,count,'must not silently replace a split with a single supplier')
+        assert.equal(await confirm.count(),0)
+        return
+      }
       if (scenario === 'delta') {
         const extra = { line:'7', rows:[{vendor:'样例丙',qty:''}], link:'' }
         await propose({ ...offer, operation:'add', numbers:[7], picks:[extra] })
@@ -277,7 +324,7 @@ async function check(browser, scenario) {
   const browser = await chromium.launch({ headless:true, executablePath:'/usr/bin/chromium-headless-shell',
     args:['--disable-dev-shm-usage', '--disable-background-networking'] })
   try {
-    for (const scenario of ['delta', 'legacy', 'batch', 'initial', 'stopped', 'late']) {
+    for (const scenario of ['all', 'replay', 'overlap', 'collapse', 'updated', 'empty', 'delta', 'legacy', 'batch', 'initial', 'stopped', 'late']) {
       try {
         await check(browser, scenario)
         console.log('PASS chat scope', scenario)

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { Api, Draft, Preview, Submit } from './procurementTypes';
 import { newNames, pending, rows, serialize, type Group } from './ledgerDraft';
 import { OrderLine, Table } from './OrderLine';
@@ -7,12 +7,13 @@ import { useReviewPreview } from './useReviewPreview';
 
 type Props = {
   groups: Group[];
+  report: (status: string) => void;
   setGroups: (next: Group[]) => void;
   api: Api;
   submit: Submit;
   refresh: () => void;
 };
-export function LedgerReview({ groups, setGroups, api, submit, refresh }: Props) {
+export function LedgerReview({ report, groups, setGroups, api, submit, refresh }: Props) {
   const [all, expand] = useState(false);
   const [accepted, accept] = useState<Group[]>();
   const [inspect, view] = useState(false);
@@ -35,6 +36,10 @@ export function LedgerReview({ groups, setGroups, api, submit, refresh }: Props)
     const batches = await Promise.all(draft.filter((g) => g.selected.length).map((g) => serialize(g, add)));
     return api<Preview>('preview', { kind: 'generate', batches });
   });
+  const status = !count ? '未选明细' : error ? '预览校验未通过'
+    : v?.ticket ? '待确认生成' : loading ? '正在校验'
+    : missing ? '待核对分配' : names.length && !add ? '待确认新增供应商' : '待人工核对';
+  useEffect(() => report(status), [report, status]);
   const summary = v?.summary || [];
   const single = summary.length === 1 ? summary[0] : undefined;
   const linked = summary.filter((row) => row[3]?.startsWith('关联')).length;

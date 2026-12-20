@@ -7,10 +7,10 @@ export function field(value: string) {
   return value.replace(/[\u0000-\u001f\u007f【】]/g, ' ').trim().slice(0, 80);
 }
 
-export function ledgerContext(groups: Group[]) {
+export function ledgerContext(groups: Group[], status: string) {
   const count = groups.reduce((n, g) => n + g.selected.length, 0);
   const names = groups.map((g) => field(g.plan.no));
-  const label = (names.length === 1 ? names[0] : names.length + ' 份计划') + ' · 已选 ' + count + ' 条 · 待确认生成';
+  const label = (names.length === 1 ? names[0] : names.length + ' 份计划') + ' · 已选 ' + count + ' 条 · ' + status;
   const ranges = groups.map((g, i) => names[i] + ' 已选原序号[' + g.selected.join(',') + ']').join('，');
   const detail: string[] = [];
   for (const g of groups) {
