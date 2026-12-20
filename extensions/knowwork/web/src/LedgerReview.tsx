@@ -106,7 +106,9 @@ export function LedgerReview({ report, groups, setGroups, api, submit, refresh }
                 <span className="syd-quiet">
                   {choices.matches.length
                     ? '已选 ' + selected.length + ' / ' + choices.matches.length
-                    : '无待采需求'}
+                    : plan.lines.some((l) => Number(l.remaining) > 0)
+                      ? '本次未选明细，可在对话中追加'
+                      : '无待采需求'}
                 </span>
               </div>
               {all && inspect && (

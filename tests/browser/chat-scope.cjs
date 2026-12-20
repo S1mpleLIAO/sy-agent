@@ -216,6 +216,7 @@ async function check(browser, scenario) {
         await f.locator('.kw-chat-context').filter({hasText:'已选 0 条'}).waitFor()
         assert.doesNotMatch(await f.locator('.kw-chat-context').innerText(), /待确认生成/)
         assert.equal(await confirm.count(),0)
+        assert.doesNotMatch(await card.innerText(),/无待采需求/, 'removed rows are still open on the original plan')
         return
       }
       if (scenario === 'overlap' || scenario === 'collapse') {

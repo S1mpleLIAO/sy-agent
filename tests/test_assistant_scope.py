@@ -198,3 +198,6 @@ class AssistantScope(unittest.TestCase):
         self.assertEqual(res.get("stage"), "awaiting_workbook_review")
         self.assertNotIn("existing", res)
         self.assertNotIn("plan", res)
+        # The assistant responds before the client receives its duplicate-check result.
+        self.assertIn("使用已有计划继续", res["action"])
+        self.assertIn("新计划", res["action"])

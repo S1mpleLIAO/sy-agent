@@ -210,8 +210,8 @@ def plan_import(data=None):
     result = dict(
         **proposal("import", no),
         stage="awaiting_workbook_review",
-        action="本次已发起原件核对。附件由对话内的采购系统自动识别和查重，本工具只启动核对，不返回表格。"
-        "不要推断文件缺失或要求重传，不要重复调用或发问卷。请用户核对识别结果，点击“确认导入计划”。",
+        action="已发起原件核对。对话内会自动识别和查重，当前尚未拿到核对结果，请勿宣称已完成。"
+        "不要推断文件缺失或要求重传，不要重复调用或发问卷。只提示用户核对识别结果，新计划点“确认导入计划”，若提示重复且核对一致则点“使用已有计划继续”。",
     )
     if no:
         result.update(plan=no, existing=bool(frappe.get_list(a.PLAN, filters={"name": no}, limit=1)))
@@ -263,7 +263,7 @@ def build_ledger(data=None):
         return dict(
             **proposal("generate", doc.name, removed, operation=op, rev=a.version(doc)),
             plan=no, operation=op, affected=removed, first=[],
-            action="仅从当前草稿移除指定原序号，其他行及其他计划不变，不会删除计划或已有台账。请核对剩余范围。",
+            action="仅从当前草稿移除指定原序号，其他行及其他计划不变，不会删除计划或已有台账。若已移空，说明可重新追加，不能提示确认生成。",
         )
     selected = [
         l
@@ -306,7 +306,7 @@ def build_ledger(data=None):
                 possible=len(r["possible"]),
             )
         )
-    # Initial assignment-only cards are scoped to those lines. In a review they only edit existing picks.
+    # Assignment targets describe changes to an existing draft, never a new selection.
     offer = proposal(
         "generate", doc.name, chosen if wanted else [], picks,
         adjust_only=op == "assign", rev=a.version(doc), operation=op,
@@ -322,5 +322,5 @@ def build_ledger(data=None):
             "add": "只追加指定行，保留原选行、拆分和其他计划。返回行仅是本次追加目标。",
             "assign": "仅修改指定行供应商，保留其余选中行和其他计划。返回行仅是修改目标，不代表完整范围。",
             "replace": "本次用指定明细替换原生成范围，未改的重叠行保留原分配。",
-        }[op] + "这是待核对草稿，金额和数量以实际核对为准。最终提交必须由本人确认。仅 bulkVendor 可作为推荐。",
+        }[op] + "这是草稿。最终由本人核对提交。仅 bulkVendor 可作为推荐。候选名单不能证明供应商是新增或已存在。",
     )
