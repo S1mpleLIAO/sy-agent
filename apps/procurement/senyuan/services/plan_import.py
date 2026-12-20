@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import re
+import unicodedata
 import zipfile
 from collections import Counter
 from decimal import Decimal as D
@@ -204,7 +205,8 @@ def parse_worksheet(wb, sheet, filename, raw):
 
 def _comparison(line):
     values = {k: norm(line.get(k)) for k in IMPORT_FIELDS}
-    qty = a.QUANTITY.fullmatch(values["qty"])
+    # Unit symbols can be case-sensitive, e.g. mW and MW.
+    qty = a.QUANTITY.fullmatch(unicodedata.normalize("NFKC", a.text(line.get("qty"))))
     if qty:
         # Use decimal text, never a rounded float. Missing units are not inferred.
         values["qty"] = a.number(qty[1]) + qty[2]

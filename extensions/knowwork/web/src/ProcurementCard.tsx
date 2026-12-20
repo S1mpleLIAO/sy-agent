@@ -458,7 +458,7 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
 
         {step === 'import' && (
           <ImportReview renew={(items) => {
-            tell('核对超时，正在重新校验原件。请核对所选计划和补填信息，再次确认。');
+            tell('上次核对已超时。请检查重新读取的原件、所选范围和补填信息，再次确认。');
             sync.save(importDraft(items, turn));
             pickFiles(items);
           }} save={(items) => sync.save(importDraft(items, turn))} report={report} id={id} api={api} files={selectedFiles} submit={submit} existing={(no) => go([no])} />

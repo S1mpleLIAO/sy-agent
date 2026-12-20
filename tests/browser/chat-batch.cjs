@@ -31,7 +31,7 @@ function checked(d){
  assert.deepEqual(d.files.map(x=>x.key),['k1','k2','k3'])
  assert.equal(d.files[0].confirmed,true)
  assert.equal(d.files[0].date,'2026-12-19')
- return {ticket:'multi',count:2,lineCount:2,rows:d.files.map((x,i)=>({...x,filename:items[i].filename,sheet:i===1?'需求':'计划',count:1,pending:0,reason:i===2?'已有计划 YY-703，不会覆盖':'',changes:i===2?['数量有变化']:[]}))}
+ return {ticket:expired?'renewed':'multi',warnings:expired?['YY-701 与 YY-700 的计划日期和明细一致。请核对，只有独立需求才分别导入。']:[],count:2,lineCount:2,rows:d.files.map((x,i)=>({...x,filename:items[i].filename,sheet:i===1?'需求':'计划',count:1,pending:0,reason:i===2?'已有计划 YY-703，不会覆盖':'',changes:i===2?['数量有变化']:[]}))}
 }
 const calls=[];let confirm=0, version=0
 await page.route('**/*',async r=>{
@@ -62,11 +62,12 @@ await page.route('**/*',async r=>{
     }
     if(action==='approve'){
       if(!expired){
-      expired=true
-      return r.fulfill({status:417,headers:{'X-SY-Review-Expired':'1'},json:{_server_messages:JSON.stringify([JSON.stringify({message:'当前账号的预览已失效，请重新查询'})])}})
-    }
-    confirm++
-      assert.equal(data.ticket,confirm===1?'multi':'second')
+        assert.equal(data.ticket,'multi')
+        expired=true
+        return r.fulfill({status:417,headers:{'X-SY-Review-Expired':'1'},json:{}})
+      }
+      confirm++
+      assert.equal(data.ticket,confirm===1?'renewed':'second')
       return ok({draftVersion:String(++version),kind:confirm===1?'batch_import':'generate',plans:accepted,plan:accepted[0],ids:confirm===1?[]:['1','2','3','4','5','6'],links:0,time:'12:00'})
     }
     if(action==='plan')return ok({...plan,no:data.no})
@@ -127,16 +128,15 @@ await card.getByRole('button',{name:'本次排除'}).last().click()
 await scope.getByText(/已有计划 YY-703/).first().waitFor()
 assert.equal(confirm,0)
 await btn('确认导入计划').click()
-await card.getByText(/已核对变更/).first().waitFor()
-await page.waitForFunction(()=>document.querySelector('#sy-chat iframe')!==null)
-await page.waitForTimeout(500)
+await card.locator('input[type=checkbox]:not(:checked)').first().waitFor()
 assert(rechecked>=3,'expired import must re-read selected original attachments')
 assert.equal(confirm,0)
 assert.equal(await card.locator('input[type=date]').first().inputValue(),'2026-12-19')
 assert.equal(await card.locator('input[type=checkbox]').first().isChecked(),false)
 await card.getByText(/已核对变更/).first().click()
 await scope.getByText(/已有计划 YY-703/).first().waitFor()
-await btn('确认导入计划').click()
+await card.getByText(/YY-701 与 YY-700/).first().waitFor()
+await btn('确认按独立需求导入').click()
 await btn('确认生成台账').waitFor()
 assert(await card.getByText('同日相似需求，模拟计划甲第1行和乙第2行。请核对后分别生成。',{exact:true}).isVisible(),'预览应显示批内相似需求')
 assert.equal(await card.count(),1)

@@ -104,6 +104,7 @@ class Rules(unittest.TestCase):
         for change in (dict(n=8),dict(spec='泵-B'),dict(code='X2'),dict(qty='5套'),
                        dict(qty='5'),dict(qty='5.000001件'),dict(qty='50件')):
             self.assertNotEqual(canonical([row]),canonical([row | change]))
+        self.assertNotEqual(canonical([dict(row,qty='5 mW')]), canonical([dict(row,qty='5 MW')]))
         self.assertEqual((row['row'],row['qty']),(14,'5 件'))
 
     def test_same_day_lookalikes_require_a_fresh_review(self):

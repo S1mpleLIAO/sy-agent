@@ -31,7 +31,7 @@ function checked(d){
  assert.deepEqual(d.files.map(x=>x.key),['k1','k2','k3'])
  assert.equal(d.files[0].confirmed,true)
  assert.equal(d.files[0].date,'2026-12-19')
- return {ticket:'multi',count:2,lineCount:2,rows:d.files.map((x,i)=>({...x,filename:items[i].filename,sheet:i===1?'需求':'计划',count:1,pending:0,reason:i===2?'已有计划 YY-703，不会覆盖':'',changes:i===2?['数量有变化']:[]}))}
+ return {ticket:expired?'renewed':'multi',warnings:expired?['YY-701 与 YY-700 的计划日期和明细一致。请核对，只有独立需求才分别导入。']:[],count:2,lineCount:2,rows:d.files.map((x,i)=>({...x,filename:items[i].filename,sheet:i===1?'需求':'计划',count:1,pending:0,reason:i===2?'已有计划 YY-703，不会覆盖':'',changes:i===2?['数量有变化']:[]}))}
 }
 const calls=[];let confirm=0
 await page.route('**/*',async r=>{
@@ -47,7 +47,7 @@ await page.route('**/*',async r=>{
  if(p.endsWith('.workspace'))return json({message:{user:'测试用户',rows:[],plans:[plan],contracts:{},suppliers:['测试供应商甲','模拟甲','模拟乙'],extensions:[]}})
 
  if(p.endsWith('agent.confirm')){
-    assert.equal(req.postDataJSON().ticket,'multi')
+    assert.equal(req.postDataJSON().ticket,expired?'renewed':'multi')
     if(!expired){
       expired=true
       return r.fulfill({status:417,headers:{'X-SY-Review-Expired':'1'},json:{_server_messages:JSON.stringify([JSON.stringify({message:'当前账号的预览已失效，请重新查询'})])}})
@@ -100,7 +100,8 @@ assert.equal(await batch.nth(1).inputValue(),'需求')
 assert.equal(await scope.locator('[data-k=confirmed]').first().isChecked(),false)
 await scope.locator('[data-k=confirmed]').first().check()
 await btn('检查重复与差异').click()
-await btn('确认批量导入（2 份）').click()
+await scope.getByText(/YY-701 与 YY-700/).first().waitFor()
+await btn('确认按独立需求导入（2 份）').click()
 await page.getByText('已导入 2 份计划').waitFor()
 await btn('选择明细').waitFor()
 assert.equal(confirm,1);assert.equal(errors.length,0)
