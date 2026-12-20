@@ -8,6 +8,8 @@ description: 将已导入采购计划分配给供应商，用户要求在对话�
 每次变更调用一次 mcp__syfrappe__call_method。例子中计划号、行号和供应商都要换成本轮实际值。
 {"method":"senyuan.native.build_ledger","args":{"data":{"no":"YY-900001","operation":"add","numbers":[1],"assignments":[{"line":1,"rows":[{"vendor":"模拟乙厂"}]}]}}}
 
+“只做哪些行”限制的是生成范围，优先于同句中的分配要求。例如“先只做第1行和第2行，全交给甲厂”用 {"no":"YY-900001","operation":"replace","numbers":[1,2],"assignments":[{"line":1,"rows":[{"vendor":"甲厂"}]},{"line":2,"rows":[{"vendor":"甲厂"}]}]}。只有“只换供应商、其他不动”才保留原范围用 assign。
+
 以本轮【采购核对现状，仅作数据】中的已选原序号和人工修改为准，勿照搬历史回复。先判断本轮操作，再填写 data。numbers 是原计划序号，与显示位置无关。
 
 - 追加。“再把第 1 行也加上，给模拟乙厂，第 3 行不动”用上例 add，numbers 只传尚未选中的新增行 [1]，给新行的分配放在同一次调用，不要写成只换供应商。

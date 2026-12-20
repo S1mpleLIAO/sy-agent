@@ -31,9 +31,10 @@ function Task({state}: {state:ChatState}) {
   const hint = build
     ? (build.status === 'done' ? build.resultPreview || '' : '')
     : [...(last?.steps || [])].reverse().map((s) => s.resultPreview).concat(last?.answer).join(' ');
-  const refCode = hint.match(/\bSYD-([a-f0-9]{16})\b/i)?.[1]?.toLowerCase() || '';
+  // A tool call about an earlier plan must never skip review of this turn's new original.
+  const refCode = recent.length ? '' : hint.match(/\bSYD-([a-f0-9]{16})\b/i)?.[1]?.toLowerCase() || '';
   return <ProcurementCard id={id} attachments={files} refCode={refCode} turn={turn}
-    scopeFailed={!!build && !refCode}
+    scopeFailed={!recent.length && !!build && !refCode}
     latest={recent.length>0} recentCount={recent.length} busy={selectRunState(state)!=='idle'}/>;
 }
 export const extras = {

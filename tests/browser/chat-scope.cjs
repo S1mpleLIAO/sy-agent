@@ -31,6 +31,8 @@ async function check(browser, scenario) {
       const seq = events.length + 1
       const data = { schema_version:'events.v1', type, seq, run_id:'run-' + turn, time:seq,
         item_id:role ? role + turn : null, kind:role ? 'message' : null, data:role ? { role, text } : {} }
+      if (scenario === 'attachment' && role === 'user')
+        data.data.attachments = [{name:'计划.xlsx', size:3, path:'input/计划.xlsx'}]
       if (tool) Object.assign(data, { item_id:'call-' + turn, kind:'tool', data:tool })
       events.push('id: ' + seq + '.0\nevent: message\ndata: ' + JSON.stringify(data) + '\n\n')
     }
@@ -77,6 +79,7 @@ async function check(browser, scenario) {
           if (action === 'receipts') return ok(scenario === 'batch' ? [
             { kind:'batch_import', plans, plan:plans[0], ids:[], links:0, time:'12:00', turn:'run-1' }
           ] : [])
+          if (action === 'inspect') return ok({ no:'YY-900002', rev:'v1', date:'2026-12-20',src:'样例',lines,key:'doc',pending:[],sheets:['计划'],sheet:'计划' })
           if (action === 'offer') return ok(offers.get(data.ref))
           if (action === 'plan') return ok({ no:data.no, rev:revision, date:'2026-12-18', src:'样例', lines })
           if (action === 'matches') {
@@ -85,6 +88,7 @@ async function check(browser, scenario) {
               matches:data.numbers.map(n => ({ n, bulkVendor:'样例甲', flags:[], review:'', options:[], possible:[] })) })
           }
           if (action === 'preview') {
+            if (data.kind==='import') return ok({ticket:'import',count:3})
             previews.push(data.batches)
             if (scenario === 'late' && previews.length === 1) await heldPreview
             const summary = data.batches.flatMap(b => b.numbers.map(n => [b.no, String(n), '样件' + n, '新建', b.vendors[n], '10件']))
@@ -100,6 +104,7 @@ async function check(browser, scenario) {
       if (url.port === '18385') {
         if (path.startsWith('/embed/')) return route.fulfill({ path:'/web/sy.html' })
         if (path.startsWith('/assets/') && fs.existsSync('/web' + path)) return route.fulfill({ path:'/web' + path })
+        if (path.endsWith('/files/content')) return route.fulfill({body:'abc'})
         if (path.endsWith('/sessions')) return json({ workspaceId:'test', channelId:'test', token:'emb_offline', expiresAt:Date.now()/1000+3600 })
         if (path.includes('/channels/')) return json({ answerMode:'agent', title:'采购助手', access:'member', greeting:'模拟环境', starters:[] })
         if (path.endsWith('/conversations') && req.method() === 'POST') return json({ id:'conv-demo', title:'采购' })
@@ -115,11 +120,20 @@ async function check(browser, scenario) {
     const composer = f.locator('textarea,[contenteditable=true]').first()
     await composer.fill('核对采购计划')
     if (scenario === 'batch') reply({ kind:'import' })
+    else if (scenario === 'attachment') reply(offer, 'build_ledger')
     else if (scenario === 'replay') reply({ ...initial, operation:'assign' })
     else if (scenario === 'legacy') reply({ kind:'generate', no:plans[0], numbers:[], picks:[pick] })
     else if (['stopped', 'late'].includes(scenario)) reply({ ...offer, numbers:[] })
     else reply(initial)
     await composer.press('Enter')
+    if (scenario === 'attachment') {
+      // An eager build call for an old plan cannot supersede review of the new Excel.
+      await button('确认导入计划').or(confirm).first().waitFor()
+      assert.equal(await confirm.count(),0, 'fresh workbook must enter import review first')
+      assert.match(await card.innerText(),/YY-900002/)
+      assert.deepEqual(matches,[])
+      return
+    }
     if (scenario === 'replay') {
       // On reload KnowWork replays the last proposal, but the wider draft no longer exists.
       await card.getByRole('alert').or(confirm).first().waitFor()
@@ -325,7 +339,7 @@ async function check(browser, scenario) {
   const browser = await chromium.launch({ headless:true, executablePath:'/usr/bin/chromium-headless-shell',
     args:['--disable-dev-shm-usage', '--disable-background-networking'] })
   try {
-    for (const scenario of ['all', 'replay', 'overlap', 'collapse', 'updated', 'empty', 'delta', 'legacy', 'batch', 'initial', 'stopped', 'late']) {
+    for (const scenario of ['attachment', 'all', 'replay', 'overlap', 'collapse', 'updated', 'empty', 'delta', 'legacy', 'batch', 'initial', 'stopped', 'late']) {
       try {
         await check(browser, scenario)
         console.log('PASS chat scope', scenario)

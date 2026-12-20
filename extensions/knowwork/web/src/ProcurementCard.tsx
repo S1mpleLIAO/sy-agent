@@ -202,7 +202,10 @@ function Flow({ id, attachments, refCode, scopeFailed, busy, latest, recentCount
         }
         return;
       }
-      if (!['idle', 'done'].includes(step)) return;
+      if (!['idle', 'done'].includes(step)) {
+        if (latest && last) tell('已收到新原件，当前草稿保留。请先结束当前核对，再从会话附件导入新计划。');
+        return;
+      }
       if (a.kind === 'import' || (latest && last)) {
         if (!files.length) {
           tell('请在输入框选择采购计划 Excel 原件并发送。');

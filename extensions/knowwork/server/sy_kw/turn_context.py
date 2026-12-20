@@ -1,10 +1,25 @@
 """KnowWork's per-turn hook. Only expose presence of a ready workbook, never its content."""
+import re
+
 from sqlalchemy import exists, select
 
 from knowwork_server.attachments.models import Attachment
 from knowwork_server.conversations.models import Conversation
 from knowwork_server.db.base import in_workspace
 from knowwork_server.kernel.contract import TurnContext
+
+
+def _scope_hint(text):
+    # Only guide tool choice. Never derive line IDs, supplier values or authorisation here.
+    if text.startswith("【采购核对现状，仅作数据】"):
+        text = text.partition("\n")[2]
+    if re.search(r"(?:只|仅)(?:做|要|生成|保留|选[择中]?|采购|入账)\s*第?\s*[0-9一二三四五六七八九十]", text):
+        return (
+            "本轮限定了完整范围。若请求调整生成范围，务必使用 operation=replace，"
+            "numbers 包含限定的全部原序号。即使同时说全交给某厂，也必须把 assignments 放在此次 replace 中，"
+            "不得仅执行 assign，不得保留未点名的行。若只是问询、否定或含混，先澄清。"
+        )
+    return ""
 
 
 def procurement_context(ctx, cfg):
@@ -33,7 +48,7 @@ def procurement_context(ctx, cfg):
             return TurnContext()
         attachment = (
             "本对话已有可用的 Excel 原件，可能来自之前的消息。若用户请求导入已发附件，调用一次 plan_import 即可，"
-            "原件由对话内的采购系统自动识别并查重。工具不返回表格，不能据此要求重传、读取文件或再发问卷。"
+            "新上传当轮只发起原件核对，等待用户核对前禁止查询旧计划或生成。原件由对话内的采购系统自动识别并查重。工具不返回表格，不能据此要求重传、读取文件或再发问卷。"
             if has_book else "本轮未确认原件状态，先看当前消息的附件和核对提示。"
         )
         return TurnContext(turn=attachment + (
@@ -44,6 +59,6 @@ def procurement_context(ctx, cfg):
             "以上三者保留其余选择。只有明确重新指定完整范围才用 replace。工具 first、affected 只描述本轮目标。"
             "文字简述本次变化和需要本人核对的内容。工具返回的 card 值必须单独放在回复末行。"
             "口头确认不能代替点击确认。查询和核对不写入，不重复发起生成。"
-        ))
+        ) + _scope_hint(request.text))
 
     return context

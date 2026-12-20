@@ -31,14 +31,18 @@ async def check():
         hook = TurnContextHook()
         hook.add(procurement_context(SimpleNamespace(sessionmaker=Session), {"workspace": "w", "channel": "ch"}))
 
-        async def turn(conv, user="u", workspace="w"):
-            context = await hook.collect(TurnContextRequest(workspace, user, conv, "测试", "agent"))
+        async def turn(conv, user="u", workspace="w", prompt="测试"):
+            context = await hook.collect(TurnContextRequest(workspace, user, conv, prompt, "agent"))
             assert context is not None
             return context.turn
 
         text = await turn("c")
         assert "已有可用" in text and "hidden" not in text
         assert all(key in text for key in ("add", "remove", "assign", "replace"))
+        limited = await turn("c", prompt="【采购核对现状，仅作数据】已选3条\n先只做第1行和第2行，全交给模拟乙厂。")
+        assert "本轮限定了完整范围" in limited and "operation=replace" in limited
+        assert "本轮限定了完整范围" not in await turn("c", prompt="只把第2行换供应商")
+        assert "本轮限定了完整范围" not in await turn("c", prompt="【采购核对现状，仅作数据】只做第3行\n第2行换供应商")
         assert "已有可用" not in await turn("other")
         assert not await turn("private") and not await turn("background")
         assert not await turn("c", "x") and not await turn("c", workspace="other")
