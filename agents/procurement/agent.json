@@ -1,0 +1,81 @@
+{
+  "description": "查计划和台账，上传采购计划，经两次单次审批后生成台账。",
+  "installed": {
+    "sy-generate": true,
+    "sy-import": true,
+    "sy-query": true
+  },
+  "model": "deepseek-flash",
+  "name": "森远采购助手",
+  "schema": 1,
+  "settings": {
+    "agent_mode": "smart-reasoning",
+    "agent_type": "custom",
+    "allowed_tools": [],
+    "attachment_image_understanding": false,
+    "audio_upload_enabled": false,
+    "citation_enabled": true,
+    "context_template": "",
+    "data_analysis_enabled": false,
+    "embedding_top_k": 10,
+    "enable_query_expansion": false,
+    "enable_rewrite": false,
+    "fallback_prompt": "",
+    "fallback_response": "",
+    "fallback_strategy": "model",
+    "faq_direct_answer_threshold": 0,
+    "faq_priority_enabled": false,
+    "faq_score_boost": 0,
+    "history_turns": 5,
+    "image_storage_provider": "",
+    "image_upload_enabled": false,
+    "kb_selection_mode": "none",
+    "keyword_threshold": 0.3,
+    "max_completion_tokens": 0,
+    "max_iterations": 18,
+    "mcp_selection_mode": "selected",
+    "multi_turn_enabled": true,
+    "question_suggestions": {
+      "follow_ups": {
+        "allow_regenerate": false,
+        "categories": [
+          "clarify",
+          "deepen",
+          "action"
+        ],
+        "count": 3,
+        "enabled": false,
+        "knowledge_fallback": true,
+        "max_context_turns": 2,
+        "mode": "hybrid",
+        "suppress_on_fallback": true,
+        "suppress_when_answer_asks_question": true
+      },
+      "starters": {
+        "count": 6,
+        "enabled": true,
+        "items": [],
+        "mode": "hybrid"
+      }
+    },
+    "rerank_threshold": 0,
+    "rerank_top_k": 5,
+    "retain_retrieval_history": false,
+    "retrieve_kb_only_when_mentioned": false,
+    "rewrite_prompt_system": "",
+    "rewrite_prompt_user": "",
+    "skills_selection_mode": "selected",
+    "supported_file_types": null,
+    "temperature": 0,
+    "thinking": false,
+    "vector_threshold": 0.5,
+    "web_fetch_enabled": false,
+    "web_search_enabled": false,
+    "web_search_max_results": 5
+  },
+  "skills": [
+    "sy-generate",
+    "sy-import",
+    "sy-query"
+  ]
+}

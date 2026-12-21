@@ -21,11 +21,14 @@ class InstallTest(unittest.TestCase):
         self.base='SY_SERVER_IP=127.0.0.2\nSY_CLIENT_IP=127.0.0.1\nWEKNORA_ADMIN_EMAIL=admin@example.org\nDEEPSEEK_API_KEY=test\nSILICONFLOW_API_KEY=test\n'
         self.env.write_text(self.base)
 
-    def test_new_agent_includes_draft_instructions_once(self):
-        import provision
-        rules=(ROOT/'extensions/weknora/ops/draft-prompt.txt').read_text().strip()
-        self.assertTrue(rules)
-        self.assertEqual(provision.PROMPT.count(rules),1)
+    def test_new_agent_from_versioned_profile(self):
+        from agent_remote import desired_agent
+        from agent_snapshot import read
+        data=read()
+        config=desired_agent(data,'fresh-model','fresh-service','fresh-sandbox')['config']
+        self.assertEqual(config['system_prompt'],data['prompt.md'])
+        self.assertEqual(config['model_id'],'fresh-model')
+        self.assertEqual(config['sandbox_config_id'],'fresh-sandbox')
 
     def test_literal_env_and_defaults(self):
         self.env.write_text(self.base+"FRAPPE_ADMIN_PASSWORD='literal$(never_run)#ok'\n")
@@ -115,8 +118,10 @@ class InstallTest(unittest.TestCase):
     def test_roles_approvals_and_skills(self):
         import provision
         self.assertEqual({k for k in provision.TOOLS if k.startswith('confirm_')},{'confirm_import','confirm_ledger'})
-        self.assertEqual(set(provision.SKILLS),{'sy-query','sy-import','sy-generate'})
-        for key in provision.SKILLS:self.assertTrue((ROOT/'extensions/weknora/skills'/key/'SKILL.md').is_file())
+        files=provision.read()
+        agent,_,policy=provision.parse(files)
+        self.assertEqual(set(policy),provision.TOOLS)
+        for key in agent['installed']:self.assertIn('skills/'+key+'/SKILL.md',files)
         sql=(ROOT/'scripts/wk_views.sql.in').read_text()
         for expr in ["p.resolved_by=p.user_id","p.response->>'approved'='true'","p.request->>'service_id'='{svc}'"]:
             self.assertIn(expr,sql)

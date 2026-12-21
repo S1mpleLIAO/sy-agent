@@ -1,0 +1,11 @@
+{
+  "advanced_config": {
+    "retry_count": 3,
+    "retry_delay": 1,
+    "timeout": 30
+  },
+  "description": "",
+  "enabled": true,
+  "name": "森远采购",
+  "usage_instructions": "按当前用户权限处理采购。先预览，确认导入和确认生成必须分别通过工具审批。"
+}

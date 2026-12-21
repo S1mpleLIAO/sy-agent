@@ -94,7 +94,7 @@ python3 -B -m unittest discover -s tests -v
 
 ### D. 增加一个技能，例如查延期风险
 
-首装使用 [WeKnora 技能目录](../extensions/weknora/skills)。三个入口为 sy-query、sy-import 和 sy-generate。分别对应查询工具、导入预览与确认、生成台账预览与确认。后续增加技能时在 scripts/provision.py 更新首装的技能清单、授权和助手提示。现有站点通过管理端审核与安装新版本，核对目标工作区及已选技能。
+采购工作区在 WeKnora 管理技能。sy-query、sy-import、sy-generate 分别负责查询、导入和生成台账。更新或新增技能时在后台审核、安装到采购沙箱并选中，确认状态为 `ready`。用 `./manage agent-sync` 和 `./manage agent-check` 核对[项目快照](../agents/procurement/)。扩展工具时同步修改连接器、业务实现、`scripts/agent_snapshot.py` 中的工具和写入清单及工作区策略。详见[同步与恢复](AGENT_SYNC.md)。
 
 若需要新工具，先在采购应用的 weknora.py 或复用业务服务校验身份、数据和权限。再更新 extensions/weknora/procurement_tools.py 的工具定义、连接器分发和审批要求。新增写入操作还要复核 scripts/wk_views.sql.in、单次凭据和写入审计。普通采购员不得获得管理员凭据。
 

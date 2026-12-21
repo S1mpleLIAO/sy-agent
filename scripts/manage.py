@@ -117,10 +117,14 @@ def main():
     mode.add_argument("--resume", action="store_true", help="使用已登记的代码继续安装")
     import backup_ops
     import lifecycle
+    import agent_sync
+    agent_sync.register(commands)
     lifecycle.register(commands)
     backup_ops.register(commands)
     args = parser.parse_args()
     action = "all" if args.action == "deploy" else args.action
+    if getattr(args, "agent_command", False):
+        return agent_sync.execute(args)
     if getattr(args, "lifecycle", False):
         return lifecycle.execute(args, ROOT, FC)
     if getattr(args, "backup_command", False):

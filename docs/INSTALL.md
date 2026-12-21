@@ -29,7 +29,7 @@ vi .env
 | SY_PROJECT | 默认 sy-agent。多实例同机需更换项目名、目录和端口。 |
 | WEKNORA_ADMIN_EMAIL | 专用管理邮箱，由该账号管理工作区。请勿使用普通采购员邮箱。 |
 | FRAPPE_ADMIN_PASSWORD、WEKNORA_ADMIN_PASSWORD | 建议留空，生成后分别保存在 runtime/frappe/secrets/administrator 和 runtime/weknora/admin/login.txt。 |
-| DEEPSEEK_API_KEY、SILICONFLOW_API_KEY | 两个服务各自的密钥。对话模型由 SY_MODEL 指定，默认 deepseek-flash。向量模型固定 BAAI/bge-m3，1024 维。 |
+| DEEPSEEK_API_KEY、SILICONFLOW_API_KEY | 两个服务各自的密钥。首装默认 `SY_MODEL=auto`，沿用[采购快照](../agents/procurement/agent.json)里的 DeepSeek 模型名，显式填写则覆盖首装模型名。向量模型为 BAAI/bge-m3，1024 维。 |
 | SY_PROXY | 可选的无认证 HTTP 或 HTTPS 代理。内网登录与业务接口直接连接。 |
 
 ## 首装执行顺序

@@ -6,15 +6,30 @@
 
 ## 改智能体先找这里
 
+**提示词、技能和现有 MCP 的设置，统一在 WeKnora 采购工作区修改。** 选中工作台绑定的「森远采购助手」保存。修改技能后还要把该版本安装到采购沙箱，等待状态变成 `ready`，并核对助手选中了它。新开对话验证效果。需要改变采购计算、审批校验或工具参数时再改代码。
+
+后台保存后，主机上的定时器约每 5 分钟检查一次，通过 WeKnora 接口读取配置，更新 [agents/procurement/](agents/procurement/)。同步只写本机文件，**不会提交或推送 Git**。新机器只能拿到随项目交付的版本。发布前建议执行以下命令。
+
+```sh
+./manage agent-sync       # 立即拉取，不必等定时器
+./manage agent-check      # 核对后台、快照、技能及工具状态
+./manage agent-status     # 查看定时器和最近一次执行结果
+git status --short -- agents/procurement
+./manage check            # 项目检查和自动化测试
+```
+
+已有站点执行 `./manage up` 保留后台设置。项目快照被单独修改时，自动同步停止覆盖，先用 `./manage agent-diff` 比对。[查看版本冲突处理、历史恢复和迁机说明](docs/AGENT_SYNC.md)。
+
 **先分清是助手理解错了，还是业务结果算错了。** 例如采购员说“第 2 行换乙厂，其他不变”，先看助手调用 `preview_ledger` 时传的是哪种操作。如果传成了重选范围，查提示词和技能。如果传的是 `assign`，结果却丢了第 1 行，查草稿合并逻辑。如果人工入口推荐的供应商也不对，直接查采购服务。
 
-| 想改什么 | 从哪个文件开始 | 改完如何确认 |
+| 想改什么 | 从哪里开始 | 改完如何确认 |
 | --- | --- | --- |
-| 助手的职责、语言、何时提请审批 | [首装配置里的 PROMPT](scripts/provision.py) 和 [多轮草稿指令](extensions/weknora/ops/draft-prompt.txt) | 已有站点同步更新助手的系统提示词，新开对话验证“只改草稿，暂不提审” |
-| 查询问法、日期口径、汇总示例 | [sy-query](extensions/weknora/skills/sy-query/SKILL.md) | 对比“今天导入的计划”和“今天生成的台账”，检查工具的 `by` 参数 |
-| 上传文件、选择工作表、查重后怎么追问 | [sy-import](extensions/weknora/skills/sy-import/SKILL.md) | 上传双工作表样例，核对所选页和第一次审批 |
-| 选行、拆单、换厂、关联旧台账时怎么问 | [sy-generate](extensions/weknora/skills/sy-generate/SKILL.md) | 连续追加、移除、换厂，核对每轮返回的范围 |
-| 工具名称、参数、必填项、调用转发 | [采购 MCP 工具定义和 dispatch](extensions/weknora/procurement_tools.py) → [Frappe 分发入口 invoke](apps/procurement/senyuan/weknora.py) | 核对个人账号实际看到的工具参数。新增工具还要更新 [首装授权](scripts/provision.py) 和站点配置 |
+| 助手的职责、语言、何时提请审批 | WeKnora 助手的系统提示词，导出到 [prompt.md](agents/procurement/prompt.md) | 新开对话验证“只改草稿，暂不提审” |
+| 查询问法、日期口径、汇总示例 | WeKnora 技能 `sy-query` | 对比“今天导入的计划”和“今天生成的台账”，检查工具的 `by` 参数 |
+| 上传文件、选择工作表、查重后怎么追问 | WeKnora 技能 `sy-import` | 上传双工作表样例，核对所选页和第一次审批 |
+| 选行、拆单、换厂、关联旧台账时怎么问 | WeKnora 技能 `sy-generate` | 连续追加、移除、换厂，核对每轮返回的范围 |
+| 现有采购 MCP 的说明、开关和审批 | WeKnora 工作区的采购 MCP 服务及工具策略 | 对照 [mcp.json](agents/procurement/mcp.json) 和 [approvals.json](agents/procurement/approvals.json)，两项确认写入都须审批 |
+| 工具名称、参数、必填项、调用转发 | [采购 MCP 工具定义和 dispatch](extensions/weknora/procurement_tools.py) → [Frappe 分发入口 invoke](apps/procurement/senyuan/weknora.py) | 核对个人账号实际看到的工具参数。新增工具还要更新 [工具清单](scripts/agent_snapshot.py) 和站点配置 |
 | 查询结果、筛选字段、统计口径 | [native.py](apps/procurement/senyuan/native.py) → [查询服务](apps/procurement/senyuan/services/query.py) | 对同一计划用手工列表和助手查询，核对总数、单位和明细 |
 | 行范围丢失、换厂误改其他行 | [wk_scope.py 的 merge](apps/procurement/senyuan/wk_scope.py) | 跑 [范围测试](tests/test_wk_scope.py)，核对未修改的行及其他计划 |
 | 刷新后恢复、旧单失效、审批有效期 | [wk_review.py 的 run、details、displayed](apps/procurement/senyuan/wk_review.py) | 跑 [审批测试](tests/test_wk_review.py)，再用两个标签页验收 |
@@ -23,7 +38,7 @@
 | 工作台全屏、侧栏、退出及跨窗口消息 | [工作台宿主](apps/procurement/senyuan/frontend/assistant/weknora.js) ↔ [WeKnora 嵌入入口](extensions/weknora/frame/start.js) | 测试切换模式、刷新、退出和换账号 |
 | 哪些人能用、撤权后还能否访问 | [Frappe 角色](apps/procurement/senyuan/access.py)、[用户事件](apps/procurement/senyuan/wk_membership.py)、[成员同步](extensions/weknora/ops/members.py) | 普通采购员验证本人访问、跨账号拒绝和撤权后的旧会话 |
 
-> **当前助手的技能源文件在 [extensions/weknora/skills/](extensions/weknora/skills/)**。仓库根目录的 `skills/`、`apps/procurement/skills/` 和 `extensions/knowwork/` 保留用于兼容旧版。`runtime/weknora/` 里是部署副本，重发时可能被覆盖。**已有站点还要更新 WeKnora 中已安装的技能和助手配置**，详见[部署与发布](#部署与发布)。
+> `agents/procurement/skills/<技能名>/SKILL.md` 保存已安装的技能内容。仓库根目录的 `skills/`、`apps/procurement/skills/` 和 `extensions/knowwork/` 仅用于兼容旧版。请勿直接修改运行目录或把密钥、真实采购资料写进助手配置。
 
 ## 系统架构
 
@@ -137,24 +152,25 @@ cp .env.example .env
 
 默认工作台入口为 `http://<服务器地址>:18384/procurement`，WeKnora 默认端口为 `18386`。从工作台左侧打开全屏和历史会话，顶部按钮打开侧栏。默认端口可在首装配置中调整。
 
-[安装器](scripts/installer.py) 读取环境变量及版本锁，拉取并校验两套上游源码、构建镜像、创建站点。[工作区初始化](scripts/provision.py) 配置 OIDC、个人 MCP、模型、三个技能、五个工具和两项写入审批。再次执行 `./manage up` 会复用已就绪的站点。**新装得到空白系统**，迁移已有记录、附件和对话需另行恢复数据及配置。
+[安装器](scripts/installer.py) 读取环境变量及版本锁，拉取并校验两套上游源码、构建镜像、创建站点。[工作区初始化](scripts/provision.py) 从项目快照读取助手配置，用新站点的模型、MCP 和沙箱标识重建绑定，安装技能并核验内容。OIDC 和个人授权使用本站配置。默认 `SY_MODEL=auto` 采用快照中的 DeepSeek 模型名。再次执行 `./manage up` 会复用已就绪的站点，并按本机开关维护同步定时器。**新装得到空白系统**，迁移已有记录、附件和对话需另行恢复数据及配置。
 
 ### 改完代码怎样生效
 
 | 改动 | 已有站点怎么发布 |
 | --- | --- |
-| 助手系统提示词、Skill | 在 WeKnora 管理端更新对应助手的提示词，导入并更新已安装的技能版本，检查助手已选中且技能状态为 `ready`。新开会话测试。首装会用 `scripts/provision.py` 合并基础提示词与草稿指令，请保持站点和仓库版本一致 |
+| 提示词、技能、采购 MCP 策略 | 后台修改并验证，等自动同步或执行 `./manage agent-sync`，无需重建镜像。跨站点发布先预览 `./manage agent-import` |
 | 采购服务、工作台前端、Frappe 钩子 | `./manage frappe` 编译工作台、重新加载采购服务并清理缓存。标准字段变化另行执行站点迁移 |
 | 连接器、嵌入页、构建适配 | `./manage weknora` 做检查、构建并重建助手应用服务。首次进入嵌入页会按版本刷新个人工具元数据，参数变更后检查实际工具描述 |
 | 两侧代码一起变化 | `./manage deploy`。如果同时改了技能、助手配置、权限或数据库视图，逐项同步已有站点并核验 |
 | 只改文档或测试 | `./manage check` 即可，无需重建服务 |
 
-**新增工具示例**　若只是新增“按供应商汇总延期件”的问法，先检查 `query_procurement` 现有筛选、日期和分组能否表达。能表达就补 `sy-query` 示例。需要新增计算时，先在采购服务定义日期与状态口径，再补 `native.py` 的校验和查询、连接器参数及 Skill 示例。新增独立工具还要同步 `scripts/provision.py` 的 `TOOLS`、实际站点的授权与审批设置。新增写入操作必须有预览、本人单次审批、后端复核和审计，并检查 [审批视图](scripts/wk_views.sql.in) 对工具名的限制。
+**新增工具示例**　若只是新增“按供应商汇总延期件”的问法，先检查 `query_procurement` 现有筛选、日期和分组能否表达。能表达就补 `sy-query` 示例。需要新增计算时，先在采购服务定义日期与状态口径，再补 `native.py` 的校验和查询、连接器参数及 Skill 示例。新增独立工具还要同步 `scripts/agent_snapshot.py` 的 `TOOLS` 和 `WRITES`、实际站点的授权与审批设置。新增写入操作必须有预览、本人单次审批、后端复核和审计，并检查 [审批视图](scripts/wk_views.sql.in) 对工具名的限制。
 
 ### 源码、构建产物和数据分别放在哪
 
 | 位置 | 用途 | 是否进 Git |
 | --- | --- | --- |
+| [agents/procurement/](agents/procurement/) | 采购助手的可迁移设置和技能文件 | 人工审阅后随项目交付 |
 | `apps/`、`extensions/`、`scripts/`、`docker/` | 自研应用、框架扩展、安装运维脚本和构建模板 | 是 |
 | `frameworks/versions.json`、[docker/dependencies.json](docker/dependencies.json) | 上游仓库、锁定提交、源码归档摘要与基础依赖 | 是 |
 | `frameworks/frappe/`、`frameworks/weknora/` | 按锁拉取的上游源码。Frappe 复用 ERPNext 基础镜像依赖，移除 ERPNext 业务应用并重编资源。WeKnora 从源码构建服务端、网页和解析服务 | 否 |
@@ -190,6 +206,7 @@ git diff --check
 
 | 现象 | 先检查 |
 | --- | --- |
+| 文件迟迟未更新 | 运行 `./manage agent-status` 和 `./manage agent-diff`。核对技能安装状态、工作区、项目改动和[同步限制](docs/AGENT_SYNC.md) |
 | 改了 Skill，回答仍像旧版 | 核对当前工作区、实际选中的助手、已安装技能版本和助手的系统提示词。用新会话复测 |
 | 能对话但看不到采购工具 | 核对采购角色、成员同步、个人 OAuth 授权和 MCP 工具元数据。查看 `wk-procure` 日志 |
 | 附件已上传却找不到 | 核对同一账号、同一对话、45 分钟内、同名唯一和 `.xlsx` 格式。每批最多 10 份，每份最多 10 MB |

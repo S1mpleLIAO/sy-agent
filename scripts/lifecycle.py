@@ -53,6 +53,8 @@ def execute(args,root,cmd):
             if not info().get("ready"):
                 from installer import ensure
                 ensure(root)
+                from agent_sync import on_start
+                on_start()
                 return summary(command())
         wk.check_instance()
         if action=='stop':
@@ -72,4 +74,7 @@ def execute(args,root,cmd):
         if group!='frappe':
             if action=='restart':wk.run(*wk.command(),'stop')
             wk.up()
+            if action=='up':
+                from agent_sync import on_start
+                on_start()
         summary(cmd)

@@ -184,6 +184,8 @@ def ensure(root):
         return
     if not META.exists() and ((SITE_DIR/'site_config.json').exists() or wk.WK.joinpath('.env').exists() or (F/'state/db').exists()):
         raise ValueError('发现已有站点或数据，禁止按空站初始化')
+    from agent_snapshot import read as read_profile
+    read_profile()
     if os.geteuid()!=0:raise ValueError('首次安装需要在 Linux 主机使用 root 设置容器目录权限')
     path=ROOT/'.env'
     if not path.is_file() or path.is_symlink():raise ValueError('请先按 .env.example 配置项目根目录的 .env')

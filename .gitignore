@@ -9,6 +9,16 @@
 !/docker/
 !/skills/
 !/apps/
+!/agents/
+/agents/*
+!/agents/procurement/
+/agents/procurement/*
+!/agents/procurement/agent.json
+!/agents/procurement/approvals.json
+!/agents/procurement/mcp.json
+!/agents/procurement/prompt.md
+!/agents/procurement/skills/
+/agents/.profile-*/
 !/extensions/
 !/config/
 /config/*

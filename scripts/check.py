@@ -18,7 +18,8 @@ def git(*args):
 
 def files():
     paths=git('ls-files','-z','--cached','--others','--exclude-standard')
-    return sorted(set(filter(None,paths.split('\0'))))
+    deleted=set(git('ls-files','-z','--deleted').split('\0'))
+    return sorted(set(filter(None,paths.split('\0')))-deleted)
 
 
 def check_ignore():
@@ -81,12 +82,20 @@ def scan(rel,paths):
 
 def main():
     paths=files()
+    from agent_snapshot import read as read_profile
+    profile=read_profile()
+    for name in profile:
+        if 'agents/procurement/'+name not in paths:
+            failures.append('助手快照被忽略，请检查文件名和忽略规则')
+    if {k for k in paths if k.startswith('agents/')}!={'agents/procurement/'+k for k in profile}:
+        failures.append('请检查采购助手目录的交付清单')
     check_ignore()
     required=['scripts/wk_api.py','scripts/wk_install.py','scripts/wk_views.sql.in','docker/weknora/compose.yaml.in','.env.example','manage','docker/dependencies.json','docker/frappe/Dockerfile','scripts/installer.py','scripts/images.py','scripts/provision.py','scripts/upstream.py','compose.yaml','frameworks/versions.json','README.md','.gitignore','config/project.example.json',
         'docker/frappe/compose.yaml.in','apps/apps.json','scripts/app_registry.py','scripts/new_app.py','scripts/dev_mode.py','scripts/site_backup.py',
         APP+'frontend/main.js',APP+'services/ledger.py',APP+'hooks.py', APP+'native_auth.py', APP+'agent.py',APP+'api.py',APP+'www/procurement.html',
         APP+'translations/zh.csv','apps/procurement/skills/sy-query/SKILL.md']
-    required.extend(['scripts/site_setup.py',
+    required.extend(['scripts/agent_snapshot.py','scripts/agent_sync.py','scripts/agent_remote.py',
+                     'scripts/provision.py','scripts/site_setup.py',
                      'scripts/instance.py','scripts/dotenv_sy.py','scripts/bootstrap_yaml.py','scripts/lifecycle.py'])
     from app_registry import check_app, git_rules, read_apps, render, validate_services
     apps=read_apps(ROOT/'apps')

@@ -1,0 +1,27 @@
+{
+  "confirm_import": {
+    "enabled": true,
+    "require_approval": true,
+    "risk": "write"
+  },
+  "confirm_ledger": {
+    "enabled": true,
+    "require_approval": true,
+    "risk": "write"
+  },
+  "preview_import": {
+    "enabled": true,
+    "require_approval": false,
+    "risk": "read"
+  },
+  "preview_ledger": {
+    "enabled": true,
+    "require_approval": false,
+    "risk": "read"
+  },
+  "query_procurement": {
+    "enabled": true,
+    "require_approval": false,
+    "risk": "read"
+  }
+}

@@ -38,7 +38,7 @@
 - 原生功能包括历史会话、附件、对话、技能、个人 MCP 授权和审批决策。工作台中的只读完整清单由 `extensions/weknora/frame/review.js` 补充。它依赖原生审批面板的页面结构。明细未加载时 Frappe 会拒绝执行。须从工作台打开助手才能完成两次审批。清单成功加载不代表人工已逐行阅读。
 - `docker/weknora/with_session.py` 在构建时仅为采购连接器补充可信的会话和消息上下文。构建输入包括此脚本的摘要，上游检出目录保持原样。升级时核对 MCP 调用位置、连接器地址、原生审批结构及脚本选择器。
 - `senyuan/wk_scope.py` 负责范围增减与换厂，只有明确选择全部才展开剩余行。空数组不表示全部。`wk_review.py` 校验账号、会话、版本、审批消息和有效期。推荐、查重、余量、关联、最终写入仍走原有采购服务。
-- 新装时 `scripts/provision.py` 自动加入 `extensions/weknora/ops/draft-prompt.txt`。已有站点保留管理员配置。更新时通过 WeKnora 管理功能核对助手提示词和两个技能 sy-import、sy-generate，确认技能已就绪，保留两个写入工具的单次审批。重建镜像本身不会更新已安装技能。
+- 提示词、技能和采购 MCP 策略由 WeKnora 管理端维护。技能新版本需完成沙箱安装。每 5 分钟同步到 [agents/procurement/](../agents/procurement/)，仅首次安装自动读取快照重建绑定。已有站点保留后台设置。见[同步与恢复](AGENT_SYNC.md)。
 
 ## 维护与排障
 

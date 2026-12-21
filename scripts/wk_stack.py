@@ -65,15 +65,13 @@ def reconcile():
         folder.mkdir(exist_ok=True,parents=True)
         folder.chmod(0o755)
     for rel in ('server.py','procurement_tools.py','guard/gate.py','frame/layout.css',
-                'frame/start.js','frame/review.js','proxy.template','ops/members.py','ops/draft-prompt.txt','ops/member_api.py','roles/procurement/role.json'):
+                'frame/start.js','frame/review.js','proxy.template','ops/members.py','ops/member_api.py','roles/procurement/role.json'):
         body=(EXT/rel).read_text().replace('__FRAPPE_ORIGIN__',web)
         if rel=='ops/member_api.py':
             body=body.replace('http://127.0.0.1:18386',wk)
         if rel=='ops/members.py':
             body=body.replace('sy-agent-backend-1',project()+'-backend-1').replace('/run/sy-wk-members.token','/run/'+project()+'-wk-members.token')
         save(p/rel,body,0o644 if not rel.startswith(('ops/','roles/')) else 0o600)
-    for skill in (EXT/'skills').glob('*/SKILL.md'):
-        save(p/skill.relative_to(EXT),skill.read_bytes())
     cfg=WK/'compose.yaml'
     data=yaml.safe_load(cfg.read_text())
     if data.get('name')!=names()[2] or set(data['services'])!=set(WK_GROUP):
