@@ -8,7 +8,7 @@
     node.type='module';node.src=mod.dataset.syMain;node.crossOrigin='anonymous';
     document.head.append(node);
   }
-  if(!inFrame){document.addEventListener('DOMContentLoaded',launch,{once:true});return;}
+  if(!inFrame){document.addEventListener('DOMContentLoaded',()=>window.syPortalStart(launch),{once:true});return;}
   const params=new URLSearchParams(location.hash.slice(1));
   history.replaceState(null,'','/');
   const vault='sy.wk.pending';

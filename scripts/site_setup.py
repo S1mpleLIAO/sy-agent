@@ -19,7 +19,12 @@ frappe.init(site=site)
 frappe.connect()
 frappe.set_user('Administrator')
 try:
-    if op=='localize':
+    if op=='portal':
+        from senyuan.wk_portal import install_role
+        install_role()
+    elif op=='localize':
+        from senyuan.wk_portal import install_role
+        install_role()
         from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
         if not frappe.is_setup_complete():
             setup_complete(dict(country='China',currency='CNY',timezone='Asia/Shanghai',language='中文',
@@ -39,13 +44,15 @@ try:
                    ('WeKnora 采购工具','mcp','/api/v1/mcp-oauth/callback')]
         for title,scope,path in callbacks:
             cb=cfg['origin']+path
+            allowed=['森远采购员','System Manager']
+            if scope=='openid':allowed.append('森远智能体管理员')
             name=frappe.db.exists('OAuth Client',{'app_name':title})
             if name:
                 doc=frappe.get_doc('OAuth Client',name)
             else:
                 doc=frappe.get_doc(dict(doctype='OAuth Client',app_name=title,scopes=scope,
                     grant_type='Authorization Code',response_type='Code',
-                    allowed_roles=[dict(role=k) for k in ('森远采购员','System Manager')],
+                    allowed_roles=[dict(role=k) for k in allowed],
                     skip_authorization=1,default_redirect_uri=cb,redirect_uris=cb,
                     token_endpoint_auth_method='Client Secret Post',client_secret=secrets.token_hex(28)))
                 doc.insert(ignore_permissions=True)

@@ -20,12 +20,13 @@ class API:
         self.origin=origin
         self.base=origin+'/api/v1/'
         self.token=None
+        self.site_cookies=None
 
     def request(self,path,body=None,method=None,**kwargs):
         method=method or ('POST' if body is not None or 'files' in kwargs else 'GET')
         headers={'Authorization':'Bearer '+self.token} if self.token else {}
         response=session().request(method,self.base+path,json=body,headers=headers,timeout=120,
-                                   allow_redirects=False,**kwargs)
+                                   allow_redirects=False,cookies=self.site_cookies,**kwargs)
         if not response.ok or response.is_redirect:
             raise ValueError(f'WeKnora {method} {path} 错误 {response.status_code}')
         data=response.json() if response.content else {}
@@ -87,6 +88,7 @@ def authorize(service,username='Administrator',password=None):
     if 'oidc_result' not in result:raise ValueError('单点登录回调失败')
     auth=json.loads(base64.urlsafe_b64decode(result['oidc_result'][0]+'==='))
     api.token=auth['token']
+    api.site_cookies=s.cookies
     if not any(int(x['tenant_id'])==10000 for x in auth.get('memberships',[])):
         raise ValueError('账号没有采购工作区权限')
     path=service+'/oauth/'

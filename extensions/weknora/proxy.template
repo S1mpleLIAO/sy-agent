@@ -85,6 +85,63 @@ server {
     }
 
     # 前端静态文件
+
+    # The public API keeps native WeKnora authentication. Desk identities must
+    # additionally have an active matching Frappe session and role.
+    location = /_sy_api {
+        internal;
+        proxy_pass http://wk-procure:9001/portal/api;
+        proxy_pass_request_body off;
+        proxy_pass_request_headers off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Sy-Sid $cookie_sid;
+        proxy_set_header X-Sy-Resource $sy_resource;
+        proxy_set_header X-Sy-Method $sy_method;
+        proxy_set_header Authorization $http_authorization;
+    }
+    location = /_sy_entry {
+        internal;
+        proxy_pass http://wk-procure:9001/portal/entry;
+        proxy_pass_request_body off;
+        proxy_pass_request_headers off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Sy-Sid $cookie_sid;
+    }
+    location = /_sy_page {
+        internal;
+        proxy_pass http://wk-procure:9001/portal/page;
+        proxy_pass_request_body off;
+        proxy_pass_request_headers off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Sy-Sid $cookie_sid;
+    }
+    location = /sy-session {
+        proxy_pass http://wk-procure:9001/portal/manager;
+        proxy_pass_request_body off;
+        proxy_pass_request_headers off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Sy-Sid $cookie_sid;
+        proxy_set_header Authorization $http_authorization;
+        add_header Cache-Control "no-store" always;
+    }
+    location = /sy-console {
+        auth_request /_sy_entry;
+        alias /opt/sy-frame/console.html;
+        default_type text/html;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Cache-Control "no-store" always;
+        add_header X-Frame-Options DENY always;
+    }
+    location = /sy-frame/console.html { return 404; }
+    location ~* ^/platform(?:/|$) {
+        auth_request /_sy_page;
+        root /usr/share/nginx/html;
+        try_files /index.html =404;
+        add_header Cache-Control "no-store" always;
+        add_header X-Frame-Options SAMEORIGIN always;
+        sub_filter_once on;
+        sub_filter '<script type="module" crossorigin src=' '<script src="/sy-frame/portal.js"></script><script src="/sy-frame/start.js"></script><script type="application/sy-module" data-sy-main=';
+    }
     location ^~ /sy-frame/ {
         alias /opt/sy-frame/;
         add_header Cache-Control "no-store" always;
@@ -99,11 +156,13 @@ server {
         add_header Cache-Control "no-store" always;
         add_header X-Content-Type-Options "nosniff" always;
         sub_filter_once on;
-        sub_filter '<script type="module" crossorigin src=' '<script src="/sy-frame/start.js"></script><script type="application/sy-module" data-sy-main=';
+        sub_filter '<script type="module" crossorigin src=' '<script src="/sy-frame/portal.js"></script><script src="/sy-frame/start.js"></script><script type="application/sy-module" data-sy-main=';
     }
     location / {
         root /usr/share/nginx/html;
         index index.html;
+        sub_filter_once on;
+        sub_filter '<script type="module" crossorigin src=' '<script src="/sy-frame/portal.js"></script><script src="/sy-frame/start.js"></script><script type="application/sy-module" data-sy-main=';
         try_files $uri $uri/ /index.html;
 
         # index.html 及 SPA fallback 不可缓存，否则前端升级后用户看不到新版本
@@ -200,6 +259,9 @@ server {
     # 只匹配集合本身（POST 上传 / GET 列表），不带 /install、PATCH 等子路径：
     # 那些是小 JSON，必须继续走下面 /api/ 的 MAX_FILE_SIZE。
     location ~ ^/api/v1/(?:skills/catalog|sandbox-configs/[^/]+/skills)/?$ {
+        set $sy_resource $uri;
+        set $sy_method $request_method;
+        auth_request /_sy_api;
         client_max_body_size ${MAX_SKILL_BUNDLE_SIZE};
 
         # 正则 location 的 proxy_pass 不能带 URI，原始路径原样透传，
@@ -218,6 +280,9 @@ server {
     # API请求代理到后端服务
     # APP_SCHEME 默认 http，远程 HTTPS 后端可设为 https
     location /api/ {
+        set $sy_resource $uri;
+        set $sy_method $request_method;
+        auth_request /_sy_api;
         proxy_pass ${APP_SCHEME}://${APP_HOST}:${APP_PORT}/api/;
         include /etc/nginx/api-proxy.conf;
     }

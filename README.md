@@ -2,7 +2,25 @@
 
 采购员可以在工作台手工导入 Excel、生成台账，也可以在同一页面打开 WeKnora 采购助手，用对话完成这两步。**WeKnora 负责理解意图、调用工具和展示审批。Frappe 负责判断能不能办、办多少、写入哪条记录。** 两个入口共用采购规则。
 
-[改智能体](#改智能体先找这里) · [系统架构](#系统架构) · [跟一次请求](#跟一次请求) · [数据模型](#数据模型) · [部署与发布](#部署与发布) · [测试与排障](#测试与排障)
+[登录和授权](#登录和授权) · [改智能体](#改智能体先找这里) · [系统架构](#系统架构) · [跟一次请求](#跟一次请求) · [数据模型](#数据模型) · [部署与发布](#部署与发布) · [测试与排障](#测试与排障)
+
+## 登录和授权
+
+日常统一登录 Frappe。打开 `http://<服务器地址>:18384/desk`，点 **智能体管理**，新标签页会直接打开 WeKnora 原生的智能体列表。选择「森远采购助手」即可管理。采购员从「森远采购」进入工作台，打开「智能助手」即可对话。端口以部署配置为准。
+
+在 Frappe 的「用户」里打开对应系统用户，勾选角色并保存。等成员同步完成后，刷新桌面或重新登录。
+
+| Frappe 身份或角色 | 采购工作台和对话 | 智能体管理 | WeKnora 采购工作区 |
+| --- | --- | --- | --- |
+| 内置 `Administrator` | 可以 | 可以 | Admin |
+| 仅「森远采购员」 | 可以 | 不可以 | Viewer |
+| 仅「森远智能体管理员」 | 不可以 | 可以 | Admin |
+| 同时授予两个角色 | 可以 | 可以 | Admin |
+
+- 只给负责配置的同事授予「森远智能体管理员」。该角色拥有采购工作区的管理权限，范围包括助手、技能和工具设置。操作采购数据另需采购权限。
+- 两端按已核实的唯一邮箱关联，员工只输入 Frappe 密码。WeKnora 保留个人身份以保存对话和工作区权限。独立 Owner 用于初始化、自动同步和应急维护，请为它保留单独的邮箱和密码。
+- **统一退出请在工作台点「退出登录」**。这会结束 Frappe 会话并请求 WeKnora 注销本人会话。已打开的管理页在重新聚焦或下次检查时清除登录状态。关闭标签页不等于退出。
+- 入口排障、撤权步骤和验收场景见 [WeKnora 身份和权限](docs/WEKNORA.md#身份和权限)。
 
 ## 改智能体先找这里
 
@@ -36,7 +54,7 @@ git status --short -- agents/procurement
 | 供应商推荐、一键采用、重复采购判断 | [sourcing.py](apps/procurement/senyuan/sourcing.py) 和 [suppliers.py](apps/procurement/senyuan/services/suppliers.py) | 用同一组样例对比人工与助手的推荐，再检查提交时的复核 |
 | 审批清单列、展开和视觉样式 | [后端清单内容](apps/procurement/senyuan/weknora.py) → [清单渲染](extensions/weknora/frame/review.js) 和 [样式](extensions/weknora/frame/layout.css) | 用 14 行样例展开两次审批，检查末行。通过、拒绝按钮由 WeKnora 提供 |
 | 工作台全屏、侧栏、退出及跨窗口消息 | [工作台宿主](apps/procurement/senyuan/frontend/assistant/weknora.js) ↔ [WeKnora 嵌入入口](extensions/weknora/frame/start.js) | 测试切换模式、刷新、退出和换账号 |
-| 哪些人能用、撤权后还能否访问 | [Frappe 角色](apps/procurement/senyuan/access.py)、[用户事件](apps/procurement/senyuan/wk_membership.py)、[成员同步](extensions/weknora/ops/members.py) | 普通采购员验证本人访问、跨账号拒绝和撤权后的旧会话 |
+| 哪些人能用、撤权后还能否访问 | [桌面与退出](apps/procurement/senyuan/wk_portal.py)、[业务权限](apps/procurement/senyuan/access.py)、[成员同步](extensions/weknora/ops/members.py)、[请求检查](extensions/weknora/portal.py) | 普通采购员验证本人访问、跨账号拒绝和撤权后的旧会话 |
 
 > `agents/procurement/skills/<技能名>/SKILL.md` 保存已安装的技能内容。仓库根目录的 `skills/`、`apps/procurement/skills/` 和 `extensions/knowwork/` 仅用于兼容旧版。请勿直接修改运行目录或把密钥、真实采购资料写进助手配置。
 
@@ -46,7 +64,9 @@ git status --short -- agents/procurement
 
 ```mermaid
 flowchart TB
-    User["采购员登录工作台 /procurement"]
+    Desk["Frappe 登录 /desk"] --> User["森远采购 /procurement"]
+    Desk -->|"管理员点击智能体管理 · OIDC"| Console["WeKnora 原生管理页 /platform/agents"]
+    Console -->|"工作区配置"| WKDB
     User --> UI["人工操作<br/>自研中文工作台"]
     User --> Chat["采购助手<br/>WeKnora 原生会话、附件、技能与审批"]
     Chat <-->|"对话推理"| Model["DeepSeek 官方 API"]
@@ -72,7 +92,7 @@ flowchart TB
 
 ### 登录、数据和权限
 
-- **身份**　Frappe 是登录入口。嵌入助手通过 OIDC 登录 WeKnora，再用当前用户的 OAuth 授权访问采购 MCP。普通采购员通过成员同步加入采购工作区，权限见 [角色定义](extensions/weknora/roles/procurement/role.json)。助手管理员权限单独管理。
+- **身份**　Frappe 是登录入口。嵌入助手通过 OIDC 登录 WeKnora，再用当前用户的 OAuth 授权访问采购 MCP。普通采购员通过成员同步加入采购工作区，权限见 [角色定义](extensions/weknora/roles/procurement/role.json)。登录授权与采购 MCP 授权分开配置。
 - **采购数据**　同一采购部门可以按权限共享计划和台账。WeKnora 只通过 [连接器](extensions/weknora/server.py) 调用 Frappe。业务记录、修改历史和归档以 Frappe 为准。
 - **对话数据**　历史对话由 WeKnora 保存。连接器通过 [PostgreSQL 只读视图](scripts/wk_views.sql.in) 校验本人当前会话的附件和审批。上传到对话的附件与确认导入后保存在 Frappe 的计划原件有各自的生命周期。
 - **会话识别**　[构建适配脚本](docker/weknora/with_session.py) 只给内部采购连接器补传服务端会话、消息和工具调用标识。[编译脚本](docker/weknora/compile.sh) 将适配后的 Go 文件只读挂载到构建容器，保留上游检出目录原样。升级时要复查 MCP 调用位置、服务地址和原生审批面板结构。
@@ -208,6 +228,7 @@ git diff --check
 | --- | --- |
 | 文件迟迟未更新 | 运行 `./manage agent-status` 和 `./manage agent-diff`。核对技能安装状态、工作区、项目改动和[同步限制](docs/AGENT_SYNC.md) |
 | 改了 Skill，回答仍像旧版 | 核对当前工作区、实际选中的助手、已安装技能版本和助手的系统提示词。用新会话复测 |
+| 管理图标未出现或进入后被拒绝 | 核对 Frappe 用户状态和两个角色、两边邮箱、工作区成员级别及成员同步。两个入口必须使用相同主机名。检查完重新登录 |
 | 能对话但看不到采购工具 | 核对采购角色、成员同步、个人 OAuth 授权和 MCP 工具元数据。查看 `wk-procure` 日志 |
 | 附件已上传却找不到 | 核对同一账号、同一对话、45 分钟内、同名唯一和 `.xlsx` 格式。每批最多 10 份，每份最多 10 MB |
 | 只看到摘要，无法批准 | 从工作台打开助手，检查完整清单是否加载。升级后复核 `review.js` 的面板选择器、跨窗口来源和 Frappe 校验接口 |

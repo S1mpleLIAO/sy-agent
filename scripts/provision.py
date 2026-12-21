@@ -103,6 +103,8 @@ def provision(d):
     print('配置 WeKnora 工作区、模型及采购授权',flush=True)
     meta=info()
     clients=site.site('clients',origin=meta['weknora'])
+    require(clients['email'].strip().lower()!=(ADMIN/'login.txt').read_text().splitlines()[0].strip().lower(),
+            '请为 WeKnora Owner 使用独立于 Frappe Administrator 的邮箱')
     save(ADMIN/'clients.json',clients)
     cfg=dict(frappe=meta['frappe'],weknora=meta['weknora'],assistant=False,upload_mb=10)
     if d['SY_PROXY']:cfg.update(https_proxy=d['SY_PROXY'])

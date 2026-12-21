@@ -1,1 +1,6 @@
-{"role":"森远采购员","tenant":10000,"member_role":"viewer"}
+{
+  "role": "森远采购员",
+  "tenant": 10000,
+  "member_role": "viewer",
+  "manager_role": "森远智能体管理员"
+}

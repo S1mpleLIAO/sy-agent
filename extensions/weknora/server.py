@@ -19,6 +19,9 @@ def app(env,start):
     if n>1048576:return ret({},413)
     body=env['wsgi.input'].read(n)
     bearer=env.get('HTTP_AUTHORIZATION','')
+    if path.startswith('/portal/'):
+        from portal import handle
+        return handle(env,ret)
     if path=='/health':return ret({'ok':True})
     if path=='/siliconflow/v1/embeddings' and verb=='POST':
         if not bearer.startswith('Bearer ') or json.loads(body).get('model')!='BAAI/bge-m3':return ret({},403)
@@ -41,6 +44,9 @@ def app(env,start):
         return ret(r.content,r.status_code)
     if path=='/userinfo' and bearer.startswith('Bearer '):
         r=forward('/api/method/frappe.integrations.oauth2.openid_profile',None,bearer)
+        if r.ok:
+            from portal import reserved
+            if reserved(r.json().get('email','')):return ret({},403)
         return ret(r.content,r.status_code)
     if path=='/mcp' and verb=='POST':
         from procurement_tools import dispatch

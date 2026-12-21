@@ -64,8 +64,11 @@ def reconcile():
     for folder in (p,p/'guard',p/'frame'):
         folder.mkdir(exist_ok=True,parents=True)
         folder.chmod(0o755)
-    for rel in ('server.py','procurement_tools.py','guard/gate.py','frame/layout.css',
-                'frame/start.js','frame/review.js','proxy.template','ops/members.py','ops/member_api.py','roles/procurement/role.json'):
+    import hashlib
+    owner=(WK/'admin/login.txt').read_text().splitlines()[0].strip().lower()
+    save(p/'owner.sha',hashlib.sha256(owner.encode()).hexdigest(),0o644)
+    for rel in ('server.py','portal.py','procurement_tools.py','guard/gate.py','frame/layout.css',
+                'frame/start.js','frame/portal.js','frame/console.html','frame/review.js','proxy.template','ops/members.py','ops/member_api.py','roles/procurement/role.json'):
         body=(EXT/rel).read_text().replace('__FRAPPE_ORIGIN__',web)
         if rel=='ops/member_api.py':
             body=body.replace('http://127.0.0.1:18386',wk)
@@ -76,6 +79,14 @@ def reconcile():
     data=yaml.safe_load(cfg.read_text())
     if data.get('name')!=names()[2] or set(data['services'])!=set(WK_GROUP):
         raise ValueError('WeKnora 运行配置与当前版本不匹配')
+    # The proxy template is a file bind mount; replacing the source alone leaves
+    # the old inode in a running container. Recreate just these services on changes.
+    for service,inputs in {
+        'frontend':('proxy.template',),
+        'wk-procure':('server.py','portal.py','procurement_tools.py')
+    }.items():
+        stamp=hashlib.sha256(b''.join((p/rel).read_bytes() for rel in inputs)).hexdigest()
+        data['services'][service].setdefault('labels',{})['io.senyuan.config-version']=stamp
     for key,tag in tags().items():
         data['services'][key]['image']=tag
     save(cfg,yaml.safe_dump(data,sort_keys=False,width=420))
@@ -95,7 +106,9 @@ def check_instance():
             raise ValueError('缺少站点私有文件，请先恢复站点配置、数据库和文件卷。缺少 '+str(p.relative_to(ROOT)))
 
 def up(force=False):
+    from installer import site
     check_instance()
+    site('portal')
     build()
     reconcile()
     args=['--force-recreate'] if force else []

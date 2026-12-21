@@ -1,10 +1,10 @@
-"""Reconcile explicitly mapped buyers. Never demote/remove manually managed members."""
+"""Reconcile only the workspace memberships created by our role mapping."""
 import json,os,sys,subprocess,hashlib,fcntl,time,tempfile
 from pathlib import Path
 from member_api import admin,login,req
 os.umask(0o077)
 cfg=json.loads(Path('roles/procurement/role.json').read_text())
-if cfg['member_role'] != 'viewer' or cfg['tenant'] != 10000 or cfg['role'] != '森远采购员':
+if cfg['member_role'] != 'viewer' or cfg['tenant'] != 10000 or cfg['role'] != '森远采购员' or cfg['manager_role'] != '森远智能体管理员':
     raise ValueError('Unknown procurement mapping')
 statefile=admin/'managed-viewers.json'
 lock=(admin/'sync.lock').open('a')
@@ -13,10 +13,17 @@ def roster():
     src="""import frappe,json
 frappe.init(site='procurement.localhost')
 frappe.connect()
-names=frappe.get_all("Has Role",filters={"parenttype":"User","role":%r},pluck="parent")
-print(json.dumps([u.email.lower() for u in frappe.get_all('User',filters={'enabled':1,'name':['in',names]},fields=['name','email']) if u.name not in ('Administrator','Guest') and u.email] if names else []))"""%cfg['role']
+roles=%r
+wanted={}
+for role,level in roles:
+ names=frappe.get_all("Has Role",filters={"parenttype":"User","role":role},pluck="parent")
+ if not names:continue
+ for u in frappe.get_all('User',filters={'enabled':1,'name':['in',names]},fields=['name','email']):
+  if u.name not in ('Administrator','Guest') and u.email:
+   wanted[u.email.lower()]=level
+print(json.dumps(wanted))"""%[(cfg['role'],'viewer'),(cfg['manager_role'],'admin')]
     r=subprocess.run(['docker','exec','-i','-w','/home/frappe/frappe-bench/sites','sy-agent-backend-1','/home/frappe/frappe-bench/env/bin/python'],input=src,text=True,capture_output=True,timeout=20,check=True)
-    return set(json.loads(r.stdout.strip().splitlines()[-1]))
+    return json.loads(r.stdout.strip().splitlines()[-1])
 def persist():
     tmp=statefile.with_suffix('.new')
     tmp.write_text(json.dumps(managed))
@@ -48,18 +55,35 @@ for page in range(1,501):
 else:raise RuntimeError('incomplete member list')
 failed=False
 for email,uid in list(managed.items()):
-    if email in wanted:continue
     m=people.get(email)
-    if m and m['role']=='viewer' and m['user_id']==uid:
-        r=req(url+'/'+uid,token=owner,method='DELETE',raw=True)
-        if not r.ok:
-            failed=True;continue
-    del managed[email];persist()
-for email in sorted(wanted):
-    if email in people:continue
-    r=None
+    # Refuse to take over a replaced user, owner or other unmanaged account.
+    if m and (m['user_id']!=uid or m['role'] not in ('admin','viewer')):
+        failed=True
+        continue
+    if not m:
+        del managed[email]
+        persist()
+        continue
+    role=wanted.get(email)
+    if role==m['role']:continue
+    action='PUT' if role else 'DELETE'
+    data=dict(role=role) if role else None
+    r=req(url+'/'+uid,data,token=owner,method=action,raw=True)
+    if not r.ok:
+        print('membership update failed',action,r.status_code,flush=True)
+        failed=True
+        continue
+    if not role:
+        del managed[email]
+        persist()
+for email,role in sorted(wanted.items()):
+    if email in people:
+        if email not in managed and role!=people[email]['role']:
+            print('unmanaged workspace role conflict; check manually',flush=True)
+            failed=True
+        continue
     try:
-        body=dict(email=email,role=cfg['member_role'])
+        body=dict(email=email,role=role)
         r=req(url,body,owner,raw=True)
         if r.status_code==404:
             name='sy-'+hashlib.sha256(email.encode()).hexdigest()[:16]

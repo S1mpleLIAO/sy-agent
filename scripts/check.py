@@ -128,6 +128,10 @@ def main():
     touched=set()
     for path in ('scripts/wk_stack.py','docker/weknora/compile.sh','extensions/weknora/server.py',
                  'extensions/weknora/ops/members.py','extensions/weknora/frame/start.js',
+                 'extensions/weknora/portal.py','extensions/weknora/frame/portal.js',
+                 'extensions/weknora/frame/console.html','extensions/weknora/proxy.template',
+                 'extensions/weknora/roles/procurement/role.json', 'tests/test_wk_portal.py',
+                 APP+'wk_portal.py',APP+'public/agents.svg',
                  APP+'frontend/assistant/weknora.js',APP+'wk_membership.py',APP+'weknora.py'):
         if path not in paths:failures.append('缺少交付文件 '+path)
     if 'knowwork' in (ROOT/'compose.yaml').read_text().lower():

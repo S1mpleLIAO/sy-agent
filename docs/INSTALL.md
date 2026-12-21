@@ -27,7 +27,7 @@ vi .env
 | SY_SERVER_IP、SY_CLIENT_IP | 主机内网 IPv4 和允许访问采购工作台的客户端 IPv4。不要填写 URL。主机自身也可访问。 |
 | SY_FRAPPE_PORT、SY_WEKNORA_PORT | 默认 18384、18386。两者均应空闲并对授权终端可达。 |
 | SY_PROJECT | 默认 sy-agent。多实例同机需更换项目名、目录和端口。 |
-| WEKNORA_ADMIN_EMAIL | 专用管理邮箱，由该账号管理工作区。请勿使用普通采购员邮箱。 |
+| WEKNORA_ADMIN_EMAIL | 独立 Owner 专用邮箱，须与 Frappe Administrator 和所有员工邮箱不同。日常管理从 Frappe 桌面进入。 |
 | FRAPPE_ADMIN_PASSWORD、WEKNORA_ADMIN_PASSWORD | 建议留空，生成后分别保存在 runtime/frappe/secrets/administrator 和 runtime/weknora/admin/login.txt。 |
 | DEEPSEEK_API_KEY、SILICONFLOW_API_KEY | 两个服务各自的密钥。首装默认 `SY_MODEL=auto`，沿用[采购快照](../agents/procurement/agent.json)里的 DeepSeek 模型名，显式填写则覆盖首装模型名。向量模型为 BAAI/bge-m3，1024 维。 |
 | SY_PROXY | 可选的无认证 HTTP 或 HTTPS 代理。内网登录与业务接口直接连接。 |
@@ -51,6 +51,10 @@ vi .env
 ./manage up
 ```
 
-应显示 Frappe 4/4 和 WeKnora 7/7。浏览器访问 http://服务器地址:采购端口/procurement，以 Administrator 登录。为独立用户授予森远采购员，确认此用户自动成为采购工作区 Viewer，打开侧栏或全屏后完成个人授权。用模拟资料按[助手说明](WEKNORA.md)复测两次确认。模型注册成功与外部额度、推理可用性需分别核对。
+应显示 Frappe 4/4 和 WeKnora 7/7。两个入口使用同一主机、同一协议和各自的端口，浏览器必须可以访问两端。
+
+1. 以 Administrator 登录 `http://<服务器地址>:<采购端口>/desk`，点击「智能体管理」，确认免二次输入密码即可看到「森远采购助手」。退出工作台，核对管理页失效。
+2. 为单独的系统用户授予「森远采购员」，确认同步为 Viewer，采购助手能打开，直接访问管理页被拒绝。只授予「森远智能体管理员」的账号可以管理工作区，无采购权限。详见[角色表](../README.md#登录和授权)。
+3. 用模拟资料按[助手说明](WEKNORA.md)复测两次确认。模型注册成功与外部额度、推理可用性需分别核对。
 
 失败先检查步骤、网络与 runtime/site-error.log。用相同项目名、地址和目录再次运行 ./manage up。禁止删除实例文件绕过校验，禁止用强制建站覆盖数据库。缺失持久卷或密钥请恢复备份。日志及运行目录可能包含敏感信息，不要发到公开仓库。

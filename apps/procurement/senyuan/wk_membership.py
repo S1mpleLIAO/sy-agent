@@ -9,10 +9,11 @@ def on_user_change(doc, method=None, *args, **kwargs):
         return
     old = doc.get_doc_before_save()
     buyer = lambda d: bool(d and d.enabled and any(r.role == "森远采购员" for r in d.roles))
-    if not (buyer(doc) or buyer(old) or method == "on_trash"):
+    manager = lambda d: bool(d and d.enabled and any(r.role == "森远智能体管理员" for r in d.roles))
+    if not (buyer(doc) or buyer(old) or manager(doc) or manager(old) or method == "on_trash"):
         return
     private = Path(frappe.get_site_path("private"))
-    if method == "on_trash" or not buyer(doc) or (old and old.email != doc.email):
+    if method == "on_trash" or (buyer(old) and not buyer(doc)) or (old and old.email != doc.email):
         cfg = private / "wk-connector.json"
         if cfg.exists():
             client = json.loads(cfg.read_text())["client"]
