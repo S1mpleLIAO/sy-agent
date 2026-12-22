@@ -12,6 +12,11 @@
 !/agents/
 /agents/*
 !/agents/procurement/
+!/agents/attendance/
+/agents/attendance/*
+!/agents/attendance/agent.json
+!/agents/attendance/prompt.md
+!/agents/attendance/skills/
 /agents/procurement/*
 !/agents/procurement/agent.json
 !/agents/procurement/approvals.json

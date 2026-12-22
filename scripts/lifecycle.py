@@ -22,6 +22,8 @@ def summary(cmd):
     for title,group,command in [('Frappe',FRAPPE,cmd),('WeKnora',wk.WK_GROUP,wk.command())]:
         data=subprocess.check_output([*command,'ps','-a','--format','{{.Service}}|{{.State}}|{{.Health}}'],text=True)
         states={k:(v,h) for k,v,h in (x.split('|') for x in data.splitlines())}
+        if title=='WeKnora' and (HOME/'attendance/keys/token').is_file():
+            group=(*group,'wk-attendance')
         bad=[k for k in group if states.get(k) not in [('running',''),('running','healthy')]]
         print(title,len(group)-len(bad),'/',len(group),'运行正常','异常服务 '+','.join(bad) if bad else '',flush=True)
 

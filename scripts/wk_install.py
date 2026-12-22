@@ -61,7 +61,7 @@ def render(d,clients,bootstrap=False):
     proxy=d['SY_PROXY']
     env(ADMIN/'proc.env',dict(WK_SY_KEY=clients['shared'],PGPASSWORD=keys.pop('PGPASSWORD'),
         SY_FRAPPE_ORIGIN=web,SY_EMBED_PROXY=proxy))
-    allow=['wk-procure',d['SY_SERVER_IP'],'api.deepseek.com','api.siliconflow.cn']
+    allow=['wk-procure',d['SY_SERVER_IP'],'api.deepseek.com','api.siliconflow.cn','api.modelverse.cn']
     if proxy:allow.append(urlsplit(proxy).hostname)
     env(wk.WK/'.env',dict(keys,WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_EMAIL=d['WEKNORA_ADMIN_EMAIL'] if bootstrap else '',GIN_MODE='release',TZ='Asia/Shanghai',AUTO_MIGRATE='true',AUTO_RECOVER_DIRTY='false',
         APP_HOST='app',APP_PORT='8080',FRONTEND_PORT=d['SY_WEKNORA_PORT'],DOCREADER_ADDR='docreader:50051',

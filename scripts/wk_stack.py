@@ -19,7 +19,7 @@ def run(*args,**kw):
 def tags():
     rev=locks(ROOT)['weknora']['revision'][:12]
     import hashlib
-    overlay=hashlib.sha256((BUILD/'with_session.py').read_bytes()).hexdigest()[:10]
+    overlay=hashlib.sha256((BUILD/'with_session.py').read_bytes()+(BUILD/'attendance.go.inc').read_bytes()).hexdigest()[:10]
     return {k:f"{project()}/weknora-{k}:source-"+(f"sy{overlay}-" if k=='app' else '')+rev for k in SERVICES}
 
 def build(force=False):
@@ -27,6 +27,11 @@ def build(force=False):
     env=dict(os.environ,WK_BUILDER=project()+"/wk-builder:go126",VERSION=spec['version'],REVISION=spec['revision'])
     src=ROOT/'frameworks/weknora'
     env['WK_SOURCE']=str(src)
+    if (HOME/'attendance/keys/token').is_file():
+        attendance_image=project()+'/attendance:1'
+        if force or subprocess.run(['docker','image','inspect',attendance_image],capture_output=True).returncode:
+            run('docker','build','--network=host','--build-arg','https_proxy','--build-arg','http_proxy',
+                '-t',attendance_image,ROOT/'extensions/attendance',env=env)
     todo=[]
     for key,image in tags().items():
         label=subprocess.run(['docker','image','inspect','--format','{{index .Config.Labels "org.opencontainers.image.revision"}}',image],capture_output=True,text=True)
@@ -67,9 +72,15 @@ def reconcile():
     import hashlib
     owner=(WK/'admin/login.txt').read_text().splitlines()[0].strip().lower()
     save(p/'owner.sha',hashlib.sha256(owner.encode()).hexdigest(),0o644)
-    for rel in ('server.py','portal.py','procurement_tools.py','guard/gate.py','frame/layout.css',
+    for rel in ('server.py','portal.py','procurement_tools.py','guard/gate.py','frame/layout.css','frame/attendance.html',
                 'frame/start.js','frame/portal.js','frame/console.html','frame/review.js','proxy.template','ops/members.py','ops/member_api.py','roles/procurement/role.json'):
         body=(EXT/rel).read_text().replace('__FRAPPE_ORIGIN__',web)
+        if rel=='frame/portal.js':
+            agent=HOME/'attendance/agent'
+            aid=agent.read_text().strip() if agent.is_file() else ''
+            if aid and not re.fullmatch('[a-f0-9-]{36}', aid):
+                raise ValueError('考勤智能体标识无效')
+            body=body.replace('__SY_KQ_AGENT__',aid)
         if rel=='ops/member_api.py':
             body=body.replace('http://127.0.0.1:18386',wk)
         if rel=='ops/members.py':
@@ -77,7 +88,7 @@ def reconcile():
         save(p/rel,body,0o644 if not rel.startswith(('ops/','roles/')) else 0o600)
     cfg=WK/'compose.yaml'
     data=yaml.safe_load(cfg.read_text())
-    if data.get('name')!=names()[2] or set(data['services'])!=set(WK_GROUP):
+    if data.get('name')!=names()[2] or set(data['services'])-{'wk-attendance'}!=set(WK_GROUP):
         raise ValueError('WeKnora 运行配置与当前版本不匹配')
     # The proxy template is a file bind mount; replacing the source alone leaves
     # the old inode in a running container. Recreate just these services on changes.
@@ -89,6 +100,8 @@ def reconcile():
         data['services'][service].setdefault('labels',{})['io.senyuan.config-version']=stamp
     for key,tag in tags().items():
         data['services'][key]['image']=tag
+    from attendance_stack import attach
+    attach(data,wk)
     save(cfg,yaml.safe_dump(data,sort_keys=False,width=420))
     run(*command(),'config','--quiet')
 
@@ -111,7 +124,8 @@ def up(force=False):
     site('portal')
     build()
     reconcile()
+    optional=['wk-attendance'] if (HOME/'attendance/keys/token').is_file() else []
     args=['--force-recreate'] if force else []
     run(*command(),'up','-d','--no-build','--pull','never','--wait','--wait-timeout','250',*args,
-        *(['--no-deps','frontend','app','wk-procure','wk-skill-gate','docreader'] if force else []))
+        *(['--no-deps','frontend','app','wk-procure','wk-skill-gate','docreader',*optional] if force else []))
     run('python3','-B','ops/members.py',cwd=WK/'procurement')

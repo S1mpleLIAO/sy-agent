@@ -8,7 +8,7 @@ def render(source):
         raise ValueError("Review WeKnora MCP call sites before upgrading")
     injection = """
 	// Keep this out of model schemas and approval arguments. Overwrite on resume too.
-	if t.service.URL != nil && *t.service.URL == "http://wk-procure:9001/mcp" {
+	if t.service.URL != nil && (*t.service.URL == "http://wk-procure:9001/mcp" || *t.service.URL == "http://wk-attendance:9012/mcp") {
 		if input == nil {
 			input = MCPInput{}
 		}
@@ -24,3 +24,10 @@ def render(source):
 
 if __name__ == "__main__":
     Path(sys.argv[2]).write_text(render(Path(sys.argv[1]).read_text()))
+
+if __name__=="__main__" and len(sys.argv)>4:
+    src=Path(sys.argv[3]).read_text()
+    mark='\t// Process inline base64 images: decode and save to storage.'
+    if src.count(mark)!=1:raise ValueError('Review WeKnora private attachment flow')
+    src=src.replace('"net/http"', '"net/http"\n\t"io"',1) if '"io"' not in src else src
+    Path(sys.argv[4]).write_text(src.replace(mark,Path(__file__).with_name('attendance.go.inc').read_text()+mark))

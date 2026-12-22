@@ -2,6 +2,11 @@
 <html lang="zh-CN"><meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <title>智能体管理 · 森远</title><body>正在通过森远工作台登录…
 <script>
+sessionStorage.removeItem("sy.console.task");
+if(new URLSearchParams(location.search).get("task")==="attendance"){
+  sessionStorage.setItem("sy.console.task","attendance");
+  sessionStorage.removeItem("sy.audit.resume");
+}
 sessionStorage.setItem("sy.console.pending", String(Date.now()));
 location.replace("/api/v1/auth/oidc/start");
 </script></body></html>

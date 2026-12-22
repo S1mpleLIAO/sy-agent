@@ -135,8 +135,8 @@ def policy_apply(api,service,policy,current=None):
             api.request(service+'/tool-approvals/'+name,row,'PUT')
 
 
-def install(api,sandbox,files):
-    expected=parse(files)[0]['installed']
+def install(api,sandbox,files,expected=None):
+    if expected is None:expected=parse(files)[0]['installed']
     base='sandbox-configs/'+ident(sandbox)+'/skills'
     installed,directory=catalog(api,sandbox)
     for name, enabled in sorted(expected.items()):

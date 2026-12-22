@@ -1,0 +1,35 @@
+{
+  "agent_mode": "smart-reasoning",
+  "agent_type": "custom",
+  "history_turns": 5,
+  "multi_turn_enabled": true,
+  "temperature": 0,
+  "thinking": false,
+  "max_iterations": 16,
+  "allowed_tools": [
+    "ask_user"
+  ],
+  "image_upload_enabled": true,
+  "attachment_image_understanding": false,
+  "supported_file_types": [
+    "xlsx",
+    "jpg",
+    "jpeg",
+    "png"
+  ],
+  "kb_selection_mode": "none",
+  "web_fetch_enabled": false,
+  "web_search_enabled": false,
+  "skills_selection_mode": "selected",
+  "mcp_selection_mode": "selected",
+  "memory_enabled": false,
+  "data_analysis_enabled": false,
+  "question_suggestions": {
+    "starters": {
+      "enabled": false
+    },
+    "follow_ups": {
+      "enabled": false
+    }
+  }
+}

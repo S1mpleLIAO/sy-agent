@@ -87,8 +87,19 @@ def main():
     for name in profile:
         if 'agents/procurement/'+name not in paths:
             failures.append('助手快照被忽略，请检查文件名和忽略规则')
-    if {k for k in paths if k.startswith('agents/')}!={'agents/procurement/'+k for k in profile}:
-        failures.append('请检查采购助手目录的交付清单')
+    expected_agents = {'agents/procurement/' + k for k in profile}
+    expected_agents.update({
+        'agents/attendance/agent.json',
+        'agents/attendance/prompt.md',
+        'agents/attendance/skills/sy-paper/SKILL.md',
+        'agents/attendance/skills/sy-dingtalk/SKILL.md',
+        'agents/attendance/skills/sy-audit/SKILL.md',
+    })
+    actual_agents = {k for k in paths if k.startswith('agents/')}
+    for path in sorted(expected_agents - actual_agents):
+        failures.append('缺少助手交付文件 ' + path)
+    for path in sorted(actual_agents - expected_agents):
+        failures.append('助手交付清单外的文件 ' + path)
     check_ignore()
     required=['scripts/wk_api.py','scripts/wk_install.py','scripts/wk_views.sql.in','docker/weknora/compose.yaml.in','.env.example','manage','docker/dependencies.json','docker/frappe/Dockerfile','scripts/installer.py','scripts/images.py','scripts/provision.py','scripts/upstream.py','compose.yaml','frameworks/versions.json','README.md','.gitignore','config/project.example.json',
         'docker/frappe/compose.yaml.in','apps/apps.json','scripts/app_registry.py','scripts/new_app.py','scripts/dev_mode.py','scripts/site_backup.py',

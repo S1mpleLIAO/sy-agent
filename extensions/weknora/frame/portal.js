@@ -7,8 +7,75 @@
   const desk = '__FRAPPE_ORIGIN__/desk';
   let closed = false;
 
+  // OIDC uses tab-local storage. Never copy credentials to a URL or another tab.
+  const auditPath = /^\/sy-audit\/[a-zA-Z0-9_-]{8,100}\/[a-f0-9]{32}$/;
+  const resumeKey = 'sy.audit.resume';
+  const inFlight = new Set();
+  async function download(path, status) {
+    if (inFlight.has(path)) return;
+    inFlight.add(path);
+    try {
+      const auth = storage.getItem(managed) ? storage : localStorage;
+      const token = auth.getItem('weknora_token');
+      if (!token) throw Error('identity');
+      const res = await fetch('/api/v1' + path, {
+        headers: {Authorization: 'Bearer ' + token}, cache: 'no-store', redirect: 'error'
+      });
+      if ([401,403].includes(res.status)) throw Error('identity');
+      if (!res.ok || !res.headers.get('content-type')?.includes('spreadsheetml')) throw Error('service');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = '考勤审核结果（待复核）.xlsx';
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      if (status) status.textContent = '已请求下载，请在浏览器的下载列表中查看。';
+      return true;
+    } catch (err) {
+      if (!status) {
+        // Keep the same tab so the retry page retains the actual account.
+        location.assign(path);
+        return false;
+      }
+      status.textContent = err.message === 'identity'
+        ? '当前标签页无法验证报告归属。请用上传时的账号通过工作台登录。若仍无法下载，请检查会话和批次是否有效。'
+        : '暂时无法连接报告服务，请稍后重试。';
+      return false;
+    } finally { inFlight.delete(path); }
+  }
+
+  if (auditPath.test(location.pathname)) {
+    const status = document.getElementById('status');
+    const retry = document.getElementById('retry');
+    const login = document.getElementById('login');
+    retry.onclick = async () => {
+      retry.disabled = true;
+      status.textContent = '正在验证当前会话…';
+      login.hidden = await download(location.pathname, status);
+      retry.disabled = false;
+    };
+    login.onclick = () => {
+      storage.setItem(resumeKey, JSON.stringify({path:location.pathname, time:Date.now()}));
+      location.replace('/sy-console');
+    };
+    retry.click();
+    return;
+  }
+
+  // Native Markdown links normally use target=_blank with noopener.
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[href]');
+    if (!a || a.origin !== location.origin || !auditPath.test(a.pathname)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    void download(a.pathname);
+  }, true);
+
+
   function stop(message) {
     closed = true;
+    storage.removeItem(resumeKey);
     if (storage.getItem(managed)) {
       for (const key of Object.keys(storage)) {
         if (/^weknora[_:]/i.test(key) || key === managed) storage.removeItem(key);
@@ -60,6 +127,18 @@
     storage.setItem('WeKnora_locale','zh-CN');
     storage.setItem('weknora:new-user-guide-done:v1','1');
     storage.setItem('weknora:assistant-entry-guide-done:v0.9.0','1');
+    const task = storage.getItem('sy.console.task');
+    storage.removeItem('sy.console.task');
+    if (task === 'attendance') {
+      const agent = '__SY_KQ_AGENT__';
+      if (!/^[a-f0-9-]{36}$/.test(agent)) throw Error('attendance');
+      storage.setItem('WeKnora_settings', JSON.stringify({
+        selectedAgentId:agent, isAgentEnabled:true, selectedAgentSourceTenantId:null,
+        webSearchEnabled:false, localBrowserEnabled:false
+      }));
+      history.replaceState(null,'','/platform/creatChat');
+      return;
+    }
     history.replaceState(null,'','/platform/agents');
   }
 
@@ -78,6 +157,17 @@
         }
         if (intent && Date.now()-intent>300000) throw Error('expired');
         seed(auth);
+        const resume = storage.getItem(resumeKey);
+        storage.removeItem(resumeKey);
+        if (resume && intent) {
+          let target;
+          try { target = JSON.parse(resume); } catch {}
+          if (typeof target?.path === 'string' && auditPath.test(target.path) &&
+              Number.isFinite(target.time) && Math.abs(Date.now()-target.time)<300000) {
+            location.replace(target.path);
+            return;
+          }
+        }
       } else if (intent && params.has('oidc_error')) {
         throw Error('login');
       }
