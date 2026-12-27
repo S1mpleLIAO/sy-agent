@@ -29,7 +29,7 @@ def owned(cid):
     check(re.fullmatch(ID,cid))
     check(get('/containers/'+cid+'/json')['Config']['Labels'].get(LABEL)==OWNER)
 def base(s):
-    if s.removeprefix('docker.io/')==BASE:return True
+    if s.removeprefix('docker.io/') in (BASE,'sy-local/tender-office:v1'):return True
     if not re.fullmatch(SNAP,s):return False
     return OWNER=='1' or get('/images/'+s+'/json')['Config']['Labels'].get(LABEL)==OWNER
 def params(q,keys):

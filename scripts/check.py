@@ -23,7 +23,8 @@ def files():
 
 
 def check_ignore():
-    samples=['config/guiji.env','extensions/weknora/proc.env','docker/test.ENV.bak','extensions/weknora/admin/login.txt',
+    samples=['agents/tender/sample.docx','agents/tender/skills/sy-tender-review/scripts/output.html',
+             'runtime/tender/agent','config/guiji.env','extensions/weknora/proc.env','docker/test.ENV.bak','extensions/weknora/admin/login.txt',
              'scripts/clients.json','tests/access.token','extensions/weknora/admin/generated.json','docs/notes.DoCx','docs/sample.DOC','docs/example.XLSX','docs/example.CSV','tests/exports/test.json','scripts/key.PEM',
              'apps/procurement/senyuan/sy-query-terms.json','docs/credentials.json','scripts/.sy-query-provider',
              'tests/site.db-wal','docs/export.jsonl','tests/sample.SQL.gz','docker/key.KEY','apps/procurement/senyuan/test.PDF',
@@ -89,6 +90,13 @@ def main():
             failures.append('助手快照被忽略，请检查文件名和忽略规则')
     expected_agents = {'agents/procurement/' + k for k in profile}
     expected_agents.update({
+        'agents/tender/agent.json',
+        'agents/tender/prompt.md',
+        'agents/tender/skills/sy-tender-review/SKILL.md',
+        'agents/tender/skills/sy-tender-review/scripts/word.py',
+        'agents/tender/skills/sy-tender-review/scripts/extract.py',
+        'agents/tender/skills/sy-tender-review/scripts/report.py',
+        'agents/tender/skills/sy-tender-review/scripts/run.py',
         'agents/attendance/agent.json',
         'agents/attendance/prompt.md',
         'agents/attendance/skills/sy-paper/SKILL.md',
