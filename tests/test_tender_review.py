@@ -13,7 +13,7 @@ from zipfile import ZipFile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'agents/tender/skills/sy-tender-review/scripts'))
 from extract import pages, receipt, sections, selection
 from report import export, indices
-from run import run
+from run import build_export_name, clean_project_name, run, sanitize_part
 from word import Word, W, parse
 
 
@@ -46,6 +46,24 @@ class TenderTest(unittest.TestCase):
                         WEKNORA_SKILL_OUTPUT_DIR=str(self.output)),patch.object(sys,'argv',['run.py',*args]),redirect_stdout(buf):
             run()
         return buf.getvalue()
+
+    def test_export_name_full(self):
+        self.assertEqual(
+            build_export_name('DEMO/001','示例园区（三期）设备采购项目','x.docx'),
+            'DEMO-001-示例园区（三期）设备采购项目-招标原文节选.docx')
+
+    def test_export_name_without_number(self):
+        self.assertEqual(
+            build_export_name(None,'示例设备租赁项目','x.docx'),
+            '示例设备租赁项目-招标原文节选.docx')
+
+    def test_export_name_cleans_original_fallback(self):
+        self.assertEqual(
+            build_export_name(None,None,'6.招标文件-示例园区（东区）设备租赁项目定稿(1).docx'),
+            '示例园区（东区）设备租赁项目-招标原文节选.docx')
+
+    def test_sanitize_part(self):
+        self.assertEqual(sanitize_part('TEST/01:A'), 'TEST-01-A')
 
     def test_unrelated_title_keeps_whole_span(self):
         d = self.sample(*map(para,['封面','第一篇 甲','7.2 未知名称','7.2.1 前文','□ 选项','√ 另项',

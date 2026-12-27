@@ -104,7 +104,7 @@ def main():
     parser = argparse.ArgumentParser(prog="./manage", description="森远项目安装、应用管理与部署命令")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status").add_argument("--detail",action="store_true",help="展开容器详情")
-    for action in ("check", "build", "frappe", "weknora", "all"):
+    for action in ("check", "test-im", "build", "frappe", "weknora", "all"):
         commands.add_parser(action)
     commands.add_parser("deploy", help="核验并发布当前源码版本")
     commands.add_parser("dev-on", help="启用后台标准 DocType 源码生成")
@@ -150,6 +150,14 @@ def main():
     if action == "check":
         return check()
     import wk_stack as wk
+    if action == "test-im":
+        lockdata = wk.locks(ROOT)["weknora"]
+        env = dict(os.environ, WK_BUILDER=project() + "/wk-builder:go126",
+                   VERSION=lockdata["version"], REVISION=lockdata["revision"])
+        with (HOME / ".deploy.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            run("bash", wk.BUILD / "compile.sh", "--test-im", env=env)
+        return
     wk.check_instance()
     if action == "status":
         from dev_mode import enabled

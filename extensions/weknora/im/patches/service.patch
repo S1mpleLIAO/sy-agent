@@ -1,0 +1,397 @@
+--- a/service.go
++++ b/service.go
+@@ -21,6 +21,7 @@
+ 	"unicode/utf8"
+ 
+ 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
++	appservice "github.com/Tencent/WeKnora/internal/application/service"
+ 	"github.com/Tencent/WeKnora/internal/config"
+ 	apperrors "github.com/Tencent/WeKnora/internal/errors"
+ 	"github.com/Tencent/WeKnora/internal/event"
+@@ -190,6 +191,7 @@
+ 		resolver.WithContext(ctx)
+ 	}
+ 	content = rewriteStorageURLs(ctx, content, resolver)
++	content = flattenMarkdownTables(content)
+ 	return content
+ }
+ 
+@@ -328,10 +330,12 @@
+ 
+ 	// defaultFileSvc is the process-wide storage backend (STORAGE_TYPE / env).
+ 	// Used when tenant StorageEngineConfig cannot build a service for the URL scheme.
+-	defaultFileSvc  interfaces.FileService
+-	documentReader  interfaces.DocumentReader
+-	storageResolver interfaces.StorageBackendResolver
+-	resourceCatalog interfaces.ResourceCatalog
++	defaultFileSvc           interfaces.FileService
++	documentReader           interfaces.DocumentReader
++	temporaryDocumentService interfaces.TemporaryDocumentService
++	artifactCollector        *appservice.ArtifactCollector
++	storageResolver          interfaces.StorageBackendResolver
++	resourceCatalog          interfaces.ResourceCatalog
+ 
+ 	// cmdRegistry holds all registered slash-commands.
+ 	cmdRegistry *CommandRegistry
+@@ -360,6 +364,12 @@
+ 	// qaQueue manages bounded queuing and worker-pool execution of QA requests,
+ 	// providing backpressure to protect downstream LLM resources.
+ 	qaQueue *qaQueue
++
++	// attendance state guards the DingTalk attendance batch collection and
++	// confirmation flow. Keyed by WeKnora session ID.
++	attendanceMu          sync.Mutex
++	attendanceBatches     map[string]*attendanceBatch
++	attendanceSentReports map[string]bool
+ 
+ 	// redis is the optional Redis client for distributed state (dedup, rate
+ 	// limiting, leader election, cross-instance /stop). When nil the service
+@@ -621,10 +631,17 @@
+ 	content  []byte
+ }
+ 
+-// prepareIMAttachments downloads an IM attachment and exposes its parsed text
+-// (and, for images, a bounded data URI) to the QA pipeline. This is separate
+-// from the optional background knowledge-base save.
+-func (s *Service) prepareIMAttachments(ctx context.Context, msg *IncomingMessage, adapter Adapter) (types.MessageAttachments, []string, *imDownloadedAttachment, error) {
++// prepareIMAttachments downloads an IM attachment and exposes it to the QA
++// pipeline. File attachments are persisted as durable session attachments so
++// the existing AgentQA staging and attachment:// reader can restore the
++// original file into the skill sandbox; images keep the bounded data-URI path.
++func (s *Service) prepareIMAttachments(
++	ctx context.Context,
++	msg *IncomingMessage,
++	adapter Adapter,
++	sessionID string,
++	tenantID uint64,
++) (types.MessageAttachments, []string, *imDownloadedAttachment, error) {
+ 	if msg.MessageType != MessageTypeFile && msg.MessageType != MessageTypeImage {
+ 		return nil, nil, nil, nil
+ 	}
+@@ -659,10 +676,41 @@
+ 	if ext == "" {
+ 		return nil, nil, nil, fmt.Errorf("attachment has no file extension")
+ 	}
++	isImage := msg.MessageType == MessageTypeImage || docparser.IsImageFormat(ext)
++
++	// Persist non-image files as durable session attachments. The original
++	// bytes become the source of truth for skill input staging and for
++	// cross-turn attachment:// reads; the parsed text is produced by the
++	// temporary-document pipeline rather than injected as a truncated preview.
++	if !isImage && s.temporaryDocumentService != nil {
++		document, createErr := s.temporaryDocumentService.Create(
++			attachmentCtx,
++			tenantID,
++			sessionID,
++			fileName,
++			http.DetectContentType(content),
++			int64(len(content)),
++			bytes.NewReader(content),
++			types.TemporaryDocumentCreateOptions{},
++		)
++		if createErr != nil {
++			logger.Warnf(ctx, "[IM] persist attachment failed, falling back to inline preview: %v", createErr)
++		} else {
++			attachment := types.MessageAttachment{
++				ID:       document.ID,
++				URL:      document.ResourceRef,
++				FileName: fileName,
++				FileType: "." + ext,
++				FileSize: int64(len(content)),
++			}
++			return types.MessageAttachments{attachment}, nil,
++				&imDownloadedAttachment{fileName: fileName, content: content}, nil
++		}
++	}
++
+ 	attachment := types.MessageAttachment{FileName: fileName, FileType: "." + ext, FileSize: int64(len(content))}
+ 	request := &types.ReadRequest{FileContent: content, FileName: fileName, FileType: ext}
+ 	var result *types.ReadResult
+-	isImage := msg.MessageType == MessageTypeImage || docparser.IsImageFormat(ext)
+ 	if isImage && s.documentReader != nil {
+ 		result, err = s.documentReader.Read(attachmentCtx, request)
+ 		if err != nil {
+@@ -871,6 +919,8 @@
+ 	streamManager interfaces.StreamManager,
+ 	defaultFileSvc interfaces.FileService,
+ 	documentReader interfaces.DocumentReader,
++	temporaryDocumentService interfaces.TemporaryDocumentService,
++	artifactCollector *appservice.ArtifactCollector,
+ 	oauthManager *mcppkg.OAuthManager,
+ 	redisClient *redis.Client,
+ 	appCfg *config.Config,
+@@ -891,29 +941,33 @@
+ 
+ 	instanceID := uuid.New().String()
+ 	s := &Service{
+-		db:               db,
+-		sessionService:   sessionService,
+-		messageService:   messageService,
+-		tenantService:    tenantService,
+-		agentService:     agentService,
+-		knowledgeService: knowledgeService,
+-		kbService:        kbService,
+-		streamManager:    streamManager,
+-		defaultFileSvc:   defaultFileSvc,
+-		documentReader:   documentReader,
+-		storageResolver:  storageResolver,
+-		resourceCatalog:  resourceCatalog,
+-		kbShareService:   kbShareService,
+-		oauthManager:     oauthManager,
+-		cmdRegistry:      registry,
+-		channels:         make(map[string]*channelState),
+-		leaderRetries:    make(map[string]*leaderRetryState),
+-		adapterFactories: make(map[string]AdapterFactory),
+-		rateLimiter:      ratelimit.New(redisClient, RedisKeyRateLimit, rlWindow, instanceID),
+-		rateLimitMax:     rlMax,
+-		redis:            redisClient,
+-		instanceID:       instanceID,
+-		stopCh:           make(chan struct{}),
++		db:                       db,
++		sessionService:           sessionService,
++		messageService:           messageService,
++		tenantService:            tenantService,
++		agentService:             agentService,
++		knowledgeService:         knowledgeService,
++		kbService:                kbService,
++		streamManager:            streamManager,
++		defaultFileSvc:           defaultFileSvc,
++		documentReader:           documentReader,
++		temporaryDocumentService: temporaryDocumentService,
++		artifactCollector:        artifactCollector,
++		storageResolver:          storageResolver,
++		resourceCatalog:          resourceCatalog,
++		kbShareService:           kbShareService,
++		oauthManager:             oauthManager,
++		cmdRegistry:              registry,
++		channels:                 make(map[string]*channelState),
++		leaderRetries:            make(map[string]*leaderRetryState),
++		adapterFactories:         make(map[string]AdapterFactory),
++		rateLimiter:              ratelimit.New(redisClient, RedisKeyRateLimit, rlWindow, instanceID),
++		rateLimitMax:             rlMax,
++		redis:                    redisClient,
++		instanceID:               instanceID,
++		attendanceBatches:        make(map[string]*attendanceBatch),
++		attendanceSentReports:    make(map[string]bool),
++		stopCh:                   make(chan struct{}),
+ 	}
+ 
+ 	// Initialize the QA worker pool and bounded queue.
+@@ -1757,6 +1811,7 @@
+ 
+ 	tenantID := channel.TenantID
+ 	agentID := channel.AgentID
++	attendance := s.isAttendanceChannel(channel)
+ 
+ 	logger.Infof(ctx, "[IM] HandleMessage: channel=%s platform=%s user=%s chat=%s msgtype=%s content_len=%d",
+ 		channelID, msg.Platform, msg.UserID, msg.ChatID, msg.MessageType, len(msg.Content))
+@@ -1764,11 +1819,11 @@
+ 		msg.MessageID, msg.Extra["raw_msgtype"], msg.FileKey, msg.FileName)
+ 
+ 	// ── File/Image message handling ──
+-	// File messages use the normal QA path as well.  A configured knowledge base
+-	// only adds a best-effort, asynchronous save; it must never replace or block
+-	// the reply to this message.  With no configured knowledge base, simply skip
+-	// the save rather than rejecting the message.
+-	if msg.MessageType == MessageTypeFile || msg.MessageType == MessageTypeImage {
++	// Bare file messages (no caption) only register the attachment and are
++	// acknowledged; they must not trigger an analysis on their own. File
++	// messages with a caption, and image messages, still use the QA path.
++	bareFile := !attendance && msg.MessageType == MessageTypeFile && strings.TrimSpace(msg.Content) == ""
++	if !attendance && (msg.MessageType == MessageTypeFile || msg.MessageType == MessageTypeImage) && !bareFile {
+ 		msg.Content = fileMessageQAContent(msg)
+ 	}
+ 
+@@ -1854,6 +1909,31 @@
+ 		}
+ 	}
+ 
++	// Attendance batches are collected, validated and confirmed locally before
++	// any QA runs. The /attendance directory is the contract the internal
++	// attendance MCP service reads, so files must be staged here, not only kept
++	// as durable chat attachments.
++	if attendance {
++		if msg.MessageType == MessageTypeFile || msg.MessageType == MessageTypeImage {
++			return s.handleAttendanceMaterial(sessionCtx, msg, adapter, channel, session)
++		}
++		if handled, err := s.handleAttendanceText(sessionCtx, msg, adapter, session); handled || err != nil {
++			return err
++		}
++	}
++
++	// Bare file uploads only register the attachment for later turns; they do
++	// not enter the QA queue and therefore never start an unsolicited analysis.
++	// Each successful upload starts a fresh WeKnora session so the round is
++	// isolated from previous files and previous rounds cannot be deduplicated.
++	if bareFile {
++		newSession, err := s.startNewRound(sessionCtx, channelSession, msg, tenantID, agentID, channelID, channel.SessionMode)
++		if err != nil {
++			return fmt.Errorf("start new analysis round: %w", err)
++		}
++		return s.handleBareFileMessage(sessionCtx, msg, adapter, channel, newSession, tenantID)
++	}
++
+ 	// Title an untitled IM session from its first text message, like web chats.
+ 	// GenerateTitleAsync self-guards on a non-empty title and persists to the DB;
+ 	// nil eventBus is fine (IM has no live stream — the sidebar reloads it).
+@@ -1975,7 +2055,13 @@
+ 
+ 	// kbIDs is left empty so the QA pipeline resolves them from the agent config.
+ 	var kbIDs []string
+-	attachments, imageURLs, downloaded, err := s.prepareIMAttachments(ctx, req.msg, req.adapter)
++	var tenantID uint64
++	if req.tenant != nil {
++		tenantID = req.tenant.ID
++	}
++	attachments, imageURLs, downloaded, err := s.prepareIMAttachments(
++		ctx, req.msg, req.adapter, req.session.ID, tenantID,
++	)
+ 	if err != nil {
+ 		logger.Warnf(ctx, "[IM] attachment preparation failed: %v", err)
+ 		if sendErr := req.adapter.SendReply(ctx, req.msg, &ReplyMessage{Content: "❌ 无法读取此附件，请重试或改用文字描述。", IsFinal: true}); sendErr != nil {
+@@ -1987,6 +2073,10 @@
+ 		go s.processDownloadedFileToKnowledgeBase(
+ 			context.WithoutCancel(ctx), req.channel, downloaded,
+ 		)
++	}
++
++	if !s.isAttendanceChannel(req.channel) {
++		s.maybeSendWorkingHint(ctx, req.msg, req.adapter, req.session.ID, attachments)
+ 	}
+ 
+ 	// Determine output mode from channel config.
+@@ -2018,7 +2108,7 @@
+ 	}
+ 
+ 	// Non-streaming fallback: collect full answer then send.
+-	answer, err := s.runQA(ctx, req.session, req.msg.Content, req.agent, kbIDs, attachments, imageURLs, req.userKey, req.msg.Quote)
++	answer, err := s.runQA(ctx, req.session, req.msg.Content, req.agent, kbIDs, attachments, imageURLs, req.adapter, req.msg, req.userKey, req.msg.Quote)
+ 	if err != nil {
+ 		logger.Errorf(ctx, "[IM] QA failed: %v, sending fallback reply", err)
+ 		answer = imQAFailureReply(err)
+@@ -2065,7 +2155,7 @@
+ 	}
+ 
+ 	answer, qaErr := s.runQA(
+-		ctx, session, msg.Content, customAgent, kbIDs, attachments, imageURLs, userKey, msg.Quote,
++		ctx, session, msg.Content, customAgent, kbIDs, attachments, imageURLs, adapter, msg, userKey, msg.Quote,
+ 	)
+ 	if qaErr != nil {
+ 		logger.Errorf(ctx, "[IM] Full-output QA failed: %v, sending fallback reply", qaErr)
+@@ -2556,6 +2646,8 @@
+ 
+ 		agentCompleteFinalAnswer string
+ 		streamedAny              bool
++		attendanceDelivered      bool
++		attendanceFound          bool
+ 
+ 		// mcpAuthServices collects OAuth services that need out-of-band
+ 		// authorization (IM cannot resolve the in-conversation prompt).
+@@ -2674,6 +2766,13 @@
+ 		applyIMCompleteDataToMessage(assistantMsg, data)
+ 		mergeIMAgentAnswerBuffers(&answerBuilder, &answerOuter, &agentLiveAnswer, data.FinalAnswer)
+ 		bufMu.Unlock()
++		if s.isAttendanceAgent(customAgent) && assistantMsg != nil {
++			delivered, found := s.collectAndSendAttendanceReport(qaCtx, assistantMsg, msg, adapter, session)
++			bufMu.Lock()
++			attendanceDelivered = delivered
++			attendanceFound = found
++			bufMu.Unlock()
++		}
+ 		closeComplete()
+ 		// Execute can emit EventError after Complete. The AgentQA return path
+ 		// closes done after those errors have been collected for finalization.
+@@ -2912,6 +3011,11 @@
+ 	authServices := append([]imMCPAuthService(nil), mcpAuthServices...)
+ 	bufMu.Unlock()
+ 
++	if s.isAttendanceAgent(customAgent) {
++		answer = normalizeAttendanceStatus(answer, attendanceDelivered, attendanceFound)
++		parts.Answer = answer
++	}
++
+ 	outCtx := imOutboundContext(ctx)
+ 	finalDisplay := cleanIMContent(outCtx, FormatIMFinalFromParts(parts), fileResolver)
+ 	if noVisibleContent || finalDisplay == "" {
+@@ -2969,7 +3073,7 @@
+ 
+ // fallbackNonStream is used when streaming initialization fails.
+ func (s *Service) fallbackNonStream(ctx context.Context, msg *IncomingMessage, session *types.Session, customAgent *types.CustomAgent, kbIDs []string, attachments types.MessageAttachments, imageURLs []string, adapter Adapter, userKey string, tenant *types.Tenant) error {
+-	answer, err := s.runQA(ctx, session, msg.Content, customAgent, kbIDs, attachments, imageURLs, userKey, msg.Quote)
++	answer, err := s.runQA(ctx, session, msg.Content, customAgent, kbIDs, attachments, imageURLs, adapter, msg, userKey, msg.Quote)
+ 	if err != nil {
+ 		logger.Errorf(ctx, "[IM] QA fallback failed: %v", err)
+ 		answer = imQAFailureReply(err)
+@@ -2984,7 +3088,19 @@
+ }
+ 
+ // runQA executes the WeKnora QA pipeline and returns the full answer text.
+-func (s *Service) runQA(ctx context.Context, session *types.Session, query string, customAgent *types.CustomAgent, kbIDs []string, attachments types.MessageAttachments, imageURLs []string, userKey string, quote *QuotedMessage) (string, error) {
++func (s *Service) runQA(
++	ctx context.Context,
++	session *types.Session,
++	query string,
++	customAgent *types.CustomAgent,
++	kbIDs []string,
++	attachments types.MessageAttachments,
++	imageURLs []string,
++	adapter Adapter,
++	msg *IncomingMessage,
++	userKey string,
++	quote *QuotedMessage,
++) (string, error) {
+ 	// Cancellable context (no hard deadline): each agent round has its own
+ 	// LLMCallTimeout. The context can still be cancelled by /stop.
+ 	ctx, cancel := context.WithCancel(ctx)
+@@ -2996,6 +3112,9 @@
+ 	var answerMu sync.Mutex
+ 	var answerBuilder strings.Builder
+ 	var qaErr error
++	var filesSent bool
++	var attendanceDelivered bool
++	var attendanceFound bool
+ 	var mcpAuthServices []imMCPAuthService
+ 	mcpAuthSeen := make(map[string]bool)
+ 	done := make(chan struct{})
+@@ -3091,6 +3210,18 @@
+ 			answerBuilder.WriteString(data.FinalAnswer)
+ 		}
+ 		answerMu.Unlock()
++
++		if s.isAttendanceAgent(customAgent) {
++			delivered, found := s.collectAndSendAttendanceReport(ctx, assistantMsg, msg, adapter, session)
++			answerMu.Lock()
++			attendanceDelivered = delivered
++			attendanceFound = found
++			answerMu.Unlock()
++		} else if s.collectAndSendIMArtifacts(ctx, assistantMsg, msg, adapter, session) {
++			answerMu.Lock()
++			filesSent = true
++			answerMu.Unlock()
++		}
+ 		closeComplete()
+ 		return nil
+ 	})
+@@ -3156,6 +3287,9 @@
+ 	answerMu.Lock()
+ 	answer := answerBuilder.String()
+ 	qaError := qaErr
++	filesDelivered := filesSent
++	attendanceReportDelivered := attendanceDelivered
++	attendanceReportFound := attendanceFound
+ 	authServices := append([]imMCPAuthService(nil), mcpAuthServices...)
+ 	answerMu.Unlock()
+ 
+@@ -3164,6 +3298,12 @@
+ 	}
+ 	if answer == "" {
+ 		answer = imNoAnswerFallback
++	}
++	if s.isAttendanceAgent(customAgent) {
++		answer = normalizeAttendanceStatus(answer, attendanceReportDelivered, attendanceReportFound)
++	} else {
++		fullAnalysis := isFullAnalysisInstruction(query)
++		answer = normalizeIMFileStatus(answer, fullAnalysis, imFileDeliveryStatus(assistantMsg, filesDelivered))
+ 	}
+ 	if notice := s.buildIMMCPAuthNotice(ctx, authServices); notice != "" {
+ 		answer = appendIMAuthNotice(answer, notice)

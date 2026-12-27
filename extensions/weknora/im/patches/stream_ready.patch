@@ -1,0 +1,20 @@
+--- a/dingtalk/factory.go
++++ b/dingtalk/factory.go
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"context"
++	"crypto/sha256"
+ 	"fmt"
+ 
+ 	"github.com/Tencent/WeKnora/internal/im"
+@@ -36,6 +37,9 @@
+ 						client.Close()
+ 						return nil, err
+ 					}
++					// Report a successful WebSocket handshake without a ticket, bot ID or conversation data.
++					ref := sha256.Sum256([]byte(channel.ID))
++					fmt.Printf("[sy-im] dingtalk stream ready channel_ref=%x\n", ref[:6])
+ 					return client.Close, nil
+ 				},
+ 			})

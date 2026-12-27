@@ -18,8 +18,8 @@ def run(*args,**kw):
 
 def tags():
     rev=locks(ROOT)['weknora']['revision'][:12]
-    import hashlib
-    overlay=hashlib.sha256((BUILD/'with_session.py').read_bytes()+(BUILD/'attendance.go.inc').read_bytes()).hexdigest()[:10]
+    from im_overlay import app_digest
+    overlay=app_digest(ROOT)
     return {k:f"{project()}/weknora-{k}:source-"+(f"sy{overlay}-" if k=='app' else '')+rev for k in SERVICES}
 
 def build(force=False):
@@ -33,7 +33,8 @@ def build(force=False):
             run('docker','build','--network=host','--build-arg','https_proxy','--build-arg','http_proxy',
                 '-t',attendance_image,ROOT/'extensions/attendance',env=env)
     todo=[]
-    for key,image in tags().items():
+    expected=tags()
+    for key,image in expected.items():
         label=subprocess.run(['docker','image','inspect','--format','{{index .Config.Labels "org.opencontainers.image.revision"}}',image],capture_output=True,text=True)
         if force or label.returncode or label.stdout.strip()!=spec['revision']:
             todo.append(key)
@@ -52,7 +53,9 @@ def build(force=False):
         run('bash',BUILD/'compile.sh',env=env)
     for key in todo:
         ctx={'app':WK/'build/out','frontend':src/'frontend','docreader':src}[key]
-        dockerfile(key,tags()[key],ctx)
+        if expected != tags():
+            raise ValueError('构建期间扩展文件发生变化，请重新构建')
+        dockerfile(key,expected[key],ctx)
 
 def origin(url):
     u=urlsplit(url)

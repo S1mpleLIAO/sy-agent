@@ -1,0 +1,12 @@
+--- a/qa_exit_test.go
++++ b/qa_exit_test.go
+@@ -57,7 +57,8 @@
+ 			result <- qaExitResult{answer: final, err: err}
+ 			return
+ 		}
+-		answer, err := service.runQA(ctx, session, "question", customAgent, nil, nil, nil, "user", nil)
++		answer, err := service.runQA(ctx, session, "question", customAgent, nil, nil, nil, nil,
++			&IncomingMessage{Platform: PlatformFeishu, UserID: "user"}, "user", nil)
+ 		if err != nil {
+ 			answer = imQAFailureReply(err)
+ 		}

@@ -1,0 +1,71 @@
+--- a/dingtalk/adapter.go
++++ b/dingtalk/adapter.go
+@@ -21,12 +21,6 @@
+ 	"github.com/Tencent/WeKnora/internal/logger"
+ 	secutils "github.com/Tencent/WeKnora/internal/utils"
+ )
+-
+-// httpClient is a shared HTTP client with a reasonable timeout for DingTalk API calls.
+-var httpClient = secutils.NewSSRFSafeHTTPClient(secutils.SSRFSafeHTTPClientConfig{
+-	Timeout:      15 * time.Second,
+-	MaxRedirects: 5,
+-})
+ 
+ // apiBaseURL is the DingTalk OpenAPI host. Overridable in tests.
+ var apiBaseURL = "https://api.dingtalk.com"
+@@ -305,12 +299,16 @@
+ 	if err := validateFileDownloadURL(downloadURL); err != nil {
+ 		return nil, "", fmt.Errorf("download url rejected: %w", err)
+ 	}
++	downloadURL, err = secureDownloadURL(downloadURL)
++	if err != nil {
++		return nil, "", fmt.Errorf("normalize download url: %w", err)
++	}
+ 
+ 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+ 	if err != nil {
+ 		return nil, "", fmt.Errorf("create download request: %w", err)
+ 	}
+-	resp, err := httpClient.Do(req)
++	resp, err := downloadHTTPClient.Do(req)
+ 	if err != nil {
+ 		return nil, "", fmt.Errorf("download file: %w", err)
+ 	}
+@@ -419,37 +417,6 @@
+ 		return msgID + ".png"
+ 	}
+ 	return msgID
+-}
+-
+-// allowedDingTalkDownloadHostSuffixes lists CDN/OSS host suffixes DingTalk uses
+-// for temporary file download links returned by messageFiles/download.
+-var allowedDingTalkDownloadHostSuffixes = []string{
+-	".aliyuncs.com",
+-	".dingtalk.com",
+-}
+-
+-// validateFileDownloadURL is overridable in tests (httptest uses loopback URLs).
+-var validateFileDownloadURL = defaultValidateFileDownloadURL
+-
+-func defaultValidateFileDownloadURL(rawURL string) error {
+-	if isAllowedDingTalkDownloadHost(rawURL) {
+-		return nil
+-	}
+-	return secutils.ValidateURLForSSRF(rawURL)
+-}
+-
+-func isAllowedDingTalkDownloadHost(rawURL string) bool {
+-	u, err := url.Parse(rawURL)
+-	if err != nil {
+-		return false
+-	}
+-	hostname := strings.ToLower(u.Hostname())
+-	for _, suffix := range allowedDingTalkDownloadHostSuffixes {
+-		if strings.HasSuffix(hostname, suffix) {
+-			return true
+-		}
+-	}
+-	return false
+ }
+ 
+ // streamToIncoming builds an IncomingMessage from a DingTalk Stream mode

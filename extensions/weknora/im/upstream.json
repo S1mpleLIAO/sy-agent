@@ -1,0 +1,12 @@
+{
+  "revision": "71c32af9273482e0dad013d0e3bea2f4d719516c",
+  "im_sha256": "276b46e07e7ca1bd13fa0ff2a785d729cc62674ab9119c4271f7b4155cfa1faa",
+  "patches": [
+    "dingtalk.patch",
+    "download_test.patch",
+    "file_message_test.patch",
+    "qa_exit_test.patch",
+    "service.patch",
+    "stream_ready.patch"
+  ]
+}

@@ -1,0 +1,49 @@
+--- a/dingtalk/download_test.go
++++ b/dingtalk/download_test.go
+@@ -15,8 +15,13 @@
+ func useTestHTTPClient(t *testing.T) {
+ 	t.Helper()
+ 	original := httpClient
++	originalDownload := downloadHTTPClient
+ 	httpClient = &http.Client{Timeout: 5 * time.Second}
+-	t.Cleanup(func() { httpClient = original })
++	downloadHTTPClient = &http.Client{Timeout: 5 * time.Second}
++	t.Cleanup(func() {
++		httpClient = original
++		downloadHTTPClient = originalDownload
++	})
+ }
+ 
+ // TestDownloadFile_EndToEnd drives the full DownloadFile orchestration against a
+@@ -163,8 +168,12 @@
+ 		allow bool
+ 	}{
+ 		{"https://wukong-abc.oss-cn-hangzhou.aliyuncs.com/file?sig=x", true},
++		{"http://lippi-space-zjk.oss-cn-zhangjiakou.aliyuncs.com/yundisk0/x.file?sig=x", true},
+ 		{"https://api.dingtalk.com/temp/file", true},
+ 		{"http://127.0.0.1:8080/file", false},
++		{"https://evil.aliyuncs.com/file", false},
++		{"https://bucket.oss-cn-hangzhou.aliyuncs.com:8080/file", false},
++		{"https://user@bucket.oss-cn-hangzhou.aliyuncs.com/file", false},
+ 	}
+ 	for _, tc := range cases {
+ 		if got := isAllowedDingTalkDownloadHost(tc.url); got != tc.allow {
+@@ -172,3 +181,18 @@
+ 		}
+ 	}
+ }
++
++func TestSecureDownloadURL(t *testing.T) {
++	const raw = "http://lippi-space-zjk.oss-cn-zhangjiakou.aliyuncs.com/yundisk0/x.file?Expires=1798089922&OSSAccessKeyId=key&Signature=sig"
++	got, err := secureDownloadURL(raw)
++	if err != nil {
++		t.Fatalf("secureDownloadURL error: %v", err)
++	}
++	if got != "https://lippi-space-zjk.oss-cn-zhangjiakou.aliyuncs.com/yundisk0/x.file?Expires=1798089922&OSSAccessKeyId=key&Signature=sig" {
++		t.Fatalf("secureDownloadURL = %q", got)
++	}
++
++	if unchanged, err := secureDownloadURL("https://api.dingtalk.com/temp/file"); err != nil || unchanged != "https://api.dingtalk.com/temp/file" {
++		t.Fatalf("secureDownloadURL changed a non-OSS URL: %q, %v", unchanged, err)
++	}
++}

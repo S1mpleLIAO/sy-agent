@@ -1,0 +1,11 @@
+--- a/file_message_test.go
++++ b/file_message_test.go
+@@ -189,7 +189,7 @@
+ 	attachments, imageURLs, _, err := (&Service{}).prepareIMAttachments(context.Background(), &IncomingMessage{
+ 		MessageType: MessageTypeImage,
+ 		FileName:    "platform-image.png",
+-	}, adapter)
++	}, adapter, "session-id", 10000)
+ 	if err != nil {
+ 		t.Fatalf("prepareIMAttachments() error = %v", err)
+ 	}

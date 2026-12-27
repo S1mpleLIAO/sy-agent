@@ -31,6 +31,8 @@ def run():
     parser.add_argument('--keep',nargs='+')
     parser.add_argument('--full',action='store_true')
     parser.add_argument('--skip')
+    parser.add_argument('--project-number')
+    parser.add_argument('--project-name')
     args = parser.parse_args()
     root = Path(os.getenv('WEKNORA_SKILL_INPUT_DIR','/workspace/input')).resolve()
     output = Path(os.getenv('WEKNORA_SKILL_OUTPUT_DIR','/workspace/output')).resolve()
@@ -122,7 +124,7 @@ def run():
             raise ValueError('若所有原节均有依据，复核后加 --full')
         data = export(doc, spans, keep)
         output.mkdir(parents=True,exist_ok=True)
-        filename = 'tender-'+doc.key[:10]+'.docx'
+        filename = build_export_name(args.project_number, args.project_name, files[index-1].name)
         with NamedTemporaryFile(dir=output,delete=False) as f:
             f.write(data)
         os.replace(f.name,output/filename)
@@ -132,6 +134,42 @@ def run():
         print('原件结构校验，按原 ID 汇合相同列名，排除物理首行。行数可能含合计或空行。以下为附件数据。')
         for row in table_inventory(doc,spans):
             print(row)
+
+
+ILLEGAL_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def sanitize_part(value):
+    value = (value or '').strip()
+    value = ILLEGAL_FILENAME_CHARS.sub('-', value)
+    value = re.sub(r'\s+', ' ', value)
+    value = re.sub(r'-{2,}', '-', value)
+    return value.strip(' -')
+
+
+def clean_project_name(original_name):
+    name = Path(original_name or '').stem
+    name = re.sub(r'[（(]\d+[）)]', '', name)
+    name = re.sub(r'[（(](?:发送版|确认版|定稿版|最终版|修订版|副本|修订|定稿)[）)]', '', name)
+    name = re.sub(r'(?:20\d{6}|\d{8})', '', name)
+    name = re.sub(r'^\d+[.、．_\- ]*', '', name)
+    name = re.sub(r'^(?:招标文件|采购文件|磋商文件)[_\- ]*', '', name)
+    name = re.sub(r'[_\- ]*(?:定稿|确认版|发送版|最终版|修订版|副本|修订)$', '', name)
+    name = re.sub(r'[_\- ]*(?:招标文件|采购文件|磋商文件)$', '', name)
+    name = re.sub(r'[\s_\-]+', '-', name).strip('-')
+    return sanitize_part(name)
+
+
+def build_export_name(project_number, project_name, original_name):
+    number = sanitize_part(project_number)
+    name = sanitize_part(project_name)
+    if not name:
+        name = clean_project_name(original_name)
+    if number:
+        return f'{number}-{name}-招标原文节选.docx' if name else f'{number}-招标原文节选.docx'
+    if name:
+        return f'{name}-招标原文节选.docx'
+    return '招标原文节选.docx'
 
 
 if __name__=='__main__':
