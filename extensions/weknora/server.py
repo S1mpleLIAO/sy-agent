@@ -19,10 +19,32 @@ def app(env,start):
     if n>1048576:return ret({},413)
     body=env['wsgi.input'].read(n)
     bearer=env.get('HTTP_AUTHORIZATION','')
+    if path.startswith('/api/v1/sy-bid/'):
+        import bid_reader
+        return bid_reader.handle(env,start,ret)
     if path.startswith('/portal/'):
         from portal import handle
         return handle(env,ret)
     if path=='/health':return ret({'ok':True})
+    modelverse = {
+        '/modelverse/v1/embeddings': ('qwen3-embedding-8b', 'embeddings'),
+        '/modelverse/v1/rerank': ('qwen3-reranker-8b', 'rerank'),
+    }
+    if path in modelverse and verb == 'POST':
+        expected, endpoint = modelverse[path]
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return ret({}, 400)
+        if not bearer.startswith('Bearer ') or not isinstance(data, dict) or data.get('model') != expected:
+            return ret({}, 403)
+        try:
+            r = requests.post('https://api.modelverse.cn/v1/' + endpoint, json=data,
+                headers={'Authorization': bearer}, proxies={'https': os.environ.get('SY_EMBED_PROXY')},
+                timeout=55, allow_redirects=False)
+        except requests.RequestException:
+            return ret({'error': '模型服务连接失败'}, 502)
+        return ret(r.content, r.status_code)
     if path=='/siliconflow/v1/embeddings' and verb=='POST':
         if not bearer.startswith('Bearer ') or json.loads(body).get('model')!='BAAI/bge-m3':return ret({},403)
         r=requests.post('https://api.siliconflow.cn/v1/embeddings',data=body,

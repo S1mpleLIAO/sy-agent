@@ -24,6 +24,11 @@ def summary(cmd):
         states={k:(v,h) for k,v,h in (x.split('|') for x in data.splitlines())}
         if title=='WeKnora' and (HOME/'attendance/keys/token').is_file():
             group=(*group,'wk-attendance')
+        if title=='WeKnora':
+            from wk_graph import enabled
+            if enabled():group=(*group,'neo4j')
+            import bid_stack
+            if bid_stack.enabled():group=(*group,'wk-bid')
         bad=[k for k in group if states.get(k) not in [('running',''),('running','healthy')]]
         print(title,len(group)-len(bad),'/',len(group),'运行正常','异常服务 '+','.join(bad) if bad else '',flush=True)
 

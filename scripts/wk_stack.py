@@ -72,9 +72,14 @@ def reconcile():
     import hashlib
     owner=(WK/'admin/login.txt').read_text().splitlines()[0].strip().lower()
     save(p/'owner.sha',hashlib.sha256(owner.encode()).hexdigest(),0o644)
-    for rel in ('server.py','portal.py','procurement_tools.py','guard/gate.py','frame/layout.css','frame/attendance.html',
+    for rel in ('server.py','portal.py','bid_reader.py','frame/bid-reader.js','frame/bid-import.js','procurement_tools.py','guard/gate.py','frame/layout.css','frame/attendance.html',
                 'frame/start.js','frame/portal.js','frame/console.html','frame/review.js','proxy.template','ops/members.py','ops/member_api.py','roles/procurement/role.json'):
         body=(EXT/rel).read_text().replace('__FRAPPE_ORIGIN__',web)
+        if rel=='frame/bid-import.js':
+            binding=HOME/'bid-jobs/settings.json'
+            bid_kb=json.loads(binding.read_text())['kb'] if binding.is_file() else ''
+            if bid_kb and not re.fullmatch('[a-f0-9-]{36}',bid_kb):raise ValueError('历史投标库标识无效')
+            body=body.replace('__BID_KB__',bid_kb)
         if rel=='frame/portal.js':
             agent=HOME/'attendance/agent'
             aid=agent.read_text().strip() if agent.is_file() else ''
@@ -88,13 +93,20 @@ def reconcile():
         save(p/rel,body,0o644 if not rel.startswith(('ops/','roles/')) else 0o600)
     cfg=WK/'compose.yaml'
     data=yaml.safe_load(cfg.read_text())
-    if data.get('name')!=names()[2] or set(data['services'])-{'wk-attendance'}!=set(WK_GROUP):
+    if data.get('name')!=names()[2] or set(data['services'])-{'wk-attendance','neo4j','wk-bid'}!=set(WK_GROUP):
         raise ValueError('WeKnora 运行配置与当前版本不匹配')
+    # Only export approved, immutable files. The original archive is never mounted.
+    export_root=HOME/'bid-exports'
+    export_root.mkdir(mode=0o750,exist_ok=True)
+    mount='../bid-exports:/srv/bid-exports:ro'
+    mounts=data['services']['wk-procure']['volumes']
+    if mount not in mounts:
+        mounts.append(mount)
     # The proxy template is a file bind mount; replacing the source alone leaves
     # the old inode in a running container. Recreate just these services on changes.
     for service,inputs in {
         'frontend':('proxy.template',),
-        'wk-procure':('server.py','portal.py','procurement_tools.py')
+        'wk-procure':('server.py','portal.py','procurement_tools.py','bid_reader.py')
     }.items():
         stamp=hashlib.sha256(b''.join((p/rel).read_bytes() for rel in inputs)).hexdigest()
         data['services'][service].setdefault('labels',{})['io.senyuan.config-version']=stamp
@@ -102,11 +114,16 @@ def reconcile():
         data['services'][key]['image']=tag
     from attendance_stack import attach
     attach(data,wk)
+    import wk_graph
+    wk_graph.attach(data)
+    import bid_stack
+    bid_stack.attach(data,tags()['docreader'])
     save(cfg,yaml.safe_dump(data,sort_keys=False,width=420))
     run(*command(),'config','--quiet')
 
 def require_volumes():
-    for key in ('postgres-data','data-files'):
+    import wk_graph
+    for key in ('postgres-data','data-files') + (('neo4j-data',) if wk_graph.enabled() else ()):
         name=names()[2]+'_'+key
         res=subprocess.run(['docker','volume','inspect',name],capture_output=True)
         if res.returncode or (json.loads(res.stdout)[0].get('Labels') or {}).get('com.docker.compose.project')!=names()[2]:
@@ -125,6 +142,8 @@ def up(force=False):
     build()
     reconcile()
     optional=['wk-attendance'] if (HOME/'attendance/keys/token').is_file() else []
+    import bid_stack
+    if bid_stack.enabled():optional.append('wk-bid')
     args=['--force-recreate'] if force else []
     run(*command(),'up','-d','--no-build','--pull','never','--wait','--wait-timeout','250',*args,
         *(['--no-deps','frontend','app','wk-procure','wk-skill-gate','docreader',*optional] if force else []))

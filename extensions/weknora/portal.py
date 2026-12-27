@@ -60,6 +60,10 @@ def authorize(env):
     bearer=env.get("HTTP_AUTHORIZATION","")
     target=env.get("HTTP_X_SY_RESOURCE","")
     method=env.get("HTTP_X_SY_METHOD","GET")
+    # Raw file uploads (including drag/drop) may not bypass the bid review.
+    kb=os.getenv("SY_BID_KB")
+    if kb and method=="POST" and target.rstrip("/")=="/api/v1/knowledge-bases/"+kb+"/knowledge/file":
+        return False
     if path=="/portal/entry":
         return bool((frappe_grant(sid) or {}).get("manager"))
     if path=="/portal/page":
