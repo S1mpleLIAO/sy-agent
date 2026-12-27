@@ -90,6 +90,9 @@ flowchart TB
     Desk["Frappe 登录 /desk"] --> User["森远采购 /procurement"]
     Desk -->|"管理员点击智能体管理 · OIDC"| Console["WeKnora 原生管理页 /platform/agents"]
     Console -->|"工作区配置"| WKDB
+    Ding["三个钉钉机器人"] <-->|"Stream"| Host["wk-im-plugins<br/>守护程序和钉钉进程"]
+    Host <-->|"私有 Unix 套接字"| App["WeKnora app<br/>原生 IM 路由和智能体"]
+    App --> WKDB
     User --> UI["人工操作<br/>自研中文工作台"]
     User --> Chat["采购助手<br/>WeKnora 原生会话、附件、技能与审批"]
     Chat <-->|"对话推理"| Model["DeepSeek 官方 API"]
@@ -109,7 +112,9 @@ flowchart TB
 | 服务分组 | 常驻服务 | 维护入口 |
 | --- | --- | --- |
 | Frappe · 4 个 | `frontend`、`backend`、`db`、`redis-queue` | [应用清单](apps/apps.json) · [编排模板](docker/frappe/compose.yaml.in) |
-| WeKnora · 7 个 | `frontend`、`app`、`postgres`、`redis`、`docreader`、`wk-procure`、`wk-skill-gate` | [编排模板](docker/weknora/compose.yaml.in) · [构建和启动](scripts/wk_stack.py) |
+| WeKnora 基础 · 7 个 | `frontend`、`app`、`postgres`、`redis`、`docreader`、`wk-procure`、`wk-skill-gate` | [编排模板](docker/weknora/compose.yaml.in) · [构建和启动](scripts/wk_stack.py) |
+| 渠道插件 · 1 个 | `wk-im-plugins` | [独立发布](scripts/im_plugins.py) · [运行与回滚](extensions/weknora/im-runtime/manager.py) |
+| 按需启用 · 最多 3 个 | `wk-bid`、`wk-attendance`、`neo4j` | 投标服务、考勤服务、知识图谱 |
 
 技能运行时可能出现临时沙箱。模型和向量服务走外部 API。即使服务器在公司内网，问题、工具结果及文件提取内容仍可能发往外部服务。联调请使用模拟资料，不要把真实采购原件、密钥或会话日志放进仓库。
 
@@ -130,7 +135,7 @@ flowchart TB
 | 历史投标方案检索 | 发送「从不同项目找售后支持相关章节，说明匹配理由」 | 查看候选项目、章节和来源。该助手按知识库查询配置，查看原文和 Word 下载在知识库阅读窗口 |
 | 森远考勤审核助手 | 在同一会话依次上传模拟纸表照片和 XLSX 月报。收到材料清单后回复「确认」 | 缺少材料时补传，确认后再核对。生成的 Excel 应只回传一次，也可在确认前回复「重新上传」 |
 
-线上操作会接触真实机器人、模型和会话。验收请使用专用测试会话和模拟材料。升级前先完成进行中的考勤批次，正在等待确认的收件状态保存在服务内存中。
+线上操作会接触真实机器人、模型和会话。验收请使用专用测试会话和模拟材料。重建后端前先完成进行中的考勤批次，待确认状态保存在 WeKnora 后端内存中。单独发布钉钉插件时保留这部分状态。
 
 #### 开发入口
 
@@ -143,53 +148,57 @@ flowchart TB
 | [tests](extensions/weknora/im/tests/) | 模拟 Stream、文件和文本路由、确认及失败处理，测试容器的考勤目录使用独立内存盘 |
 | [投标助手](agents/tender/) | 维护项目名称、编号、导出命名和提示词。通用导出逻辑沿用 Skill，传输逻辑放在 IM 扩展 |
 
-#### 新增或修改渠道扩展
+#### 单独更新钉钉
 
-**只改机器人配置**时，在 WeKnora 的「发布渠道 → IM 渠道」里保存。服务会重新加载对应渠道，无需重建镜像。首次接入还要在后台绑定智能体并启用机器人。
+| 要改什么 | 在哪里操作 | 生效范围 |
+|---|---|---|
+| 机器人凭据、智能体绑定、启停 | WeKnora 管理后台 → 发布渠道 → IM 渠道，保存配置 | 原生服务更新对应绑定，插件从后端读取生效的配置 |
+| 钉钉渠道代码 | [im/dingtalk](extensions/weknora/im/dingtalk/) 或 [im-runtime/worker](extensions/weknora/im-runtime/worker/) | 执行 `./manage plugin reload dingtalk`。只更换钉钉子进程，三个钉钉机器人一起重连 |
+| 共用收件、考勤逻辑、其他渠道、代理、通信协议、构建补丁或上游版本 | [im](extensions/weknora/im/)、[im-runtime](extensions/weknora/im-runtime/) 和版本清单 | 执行 `./manage up`，按变化构建部署，可能替换 WeKnora 后端并重连所有渠道 |
+| 插件守护程序或编排 | [manager.py](extensions/weknora/im-runtime/manager.py)、[im_plugins.py](scripts/im_plugins.py) | 执行 `./manage up`，管理服务配置或守护程序有变化时重建该容器 |
 
-**改 Go 代码**时，在 [IM 扩展目录](extensions/weknora/im/) 下使用官方渠道包的目录名。以飞书为例，在项目根目录操作。
-
-1. 创建 `extensions/weknora/im/feishu/`，加入 `sy_receipt.go` 等文件，包名使用 `package feishu`。钉钉仍在 `dingtalk/`，企业微信用 `wecom/`。文件名要与官方文件错开。
-2. 通过适配器已有调用路径接入新逻辑。构建时会自动包含同包的 Go 文件，单独定义的函数仍需要调用方。若确实需要改上游调用点，把最小补丁放入 `patches/`，并更新清单中的补丁列表。
-3. 发布前先完成等待确认的考勤批次，再执行以下命令。新增、修改或删除普通渠道扩展文件都无需修改构建脚本或登记渠道清单。
+**首次接入**时执行一次 `./manage up`，替换后端使其使用钉钉代理，并增加一个常驻容器 `wk-im-plugins`。已有机器人和智能体绑定继续使用。以后只改钉钉代码时，在项目根目录执行以下命令。保存文件不会触发自动发布。
 
 ```sh
-./manage up
-./manage status
+./manage plugin status
+./manage plugin reload dingtalk
+./manage plugin status
 ```
 
-构建时，日志中的 `IM channel extensions: dingtalk, feishu` 表示本次编入了这两个渠道的扩展。该列表不代表机器人在线状态。扩展内容变化会改变后端镜像版本，已有对应镜像时可直接复用。
+- 先看 `synced`、`ready`、`expected` 和 `busy`。确认同步完成，已握手数和后台启用的钉钉机器人数相同，且没有正在处理的收发请求或流式回复。三个机器人都启用时应看到 `true`、`3`、`3`、`0`。状态只反映当前进程观测到的握手和活动。过一段时间断网或有排队任务时还需核对实际投递。
+- `reload` 先在独立构建目录编译并自检，旧进程继续服务。自检失败、正在收发或未同步时不切换。检测到后端或协议也有变化时，先用 `./manage up` 协调部署。当前版本与源码版本相同会跳过切换。
+- 切换时停止旧钉钉进程再启动新版，避免两份连接重复消费。新进程会向 WeKnora 重新获取配置。45 秒内未恢复相同数量的握手会尝试启动旧版。发布报错时用 `status` 再查 `active`、`previous`、`pid` 和握手数。
+- 选择空闲时段操作。同一渠道的机器人会短暂断线，切换期间新到消息或尚未回传的文件可能受影响。该操作保留 WeKnora 后端、其他渠道以及页面会话。暂不支持单个机器人的代码更新。
 
-保存源码后需执行 `./manage up`，单独重启旧容器仍会运行旧代码。只改 IM 扩展且其他服务配置一致时，通常只替换 WeKnora 的 `app` 容器，所有 IM 连接会短暂重连。该命令也会检查整套服务，其他容器的实际配置与 Compose 定义不一致时也可能被重建。
+**手动回滚**需要 `previous` 有值，适用于同一版后端和通信协议。回滚后普通 `./manage up` 会保留回滚结果，避免自动重发刚退掉的版本。后续显式执行 `reload` 或部署更新的源码时再切换。
 
-**自动发现范围**由锁定版本的 `internal/im/<包名>/factory.go` 确定。当前支持 `dingtalk`、`feishu`（含 Lark）、`wecom`、`wechat`、`qqbot`、`slack`、`telegram`、`mattermost` 和 `yunzhijia`。全新平台还需实现和注册适配器，并接入后台渠道配置。
+```sh
+./manage plugin rollback dingtalk
+./manage plugin status dingtalk
+```
 
-- `common/`、`attendance/`、`tests/` 和 `patches/` 保留原用途。空目录和仅含说明文件的目录不会作为渠道编入。
-- 含 Go 代码的未知渠道目录、符号链接或与上游文件重名会阻止构建。清单中的 `required_channels` 仅用于防止误删必需扩展，目前只要求保留钉钉。
+#### 原生能力和项目扩展
 
-**构建方式**　这里使用 Go 编译时扩展。修改项目扩展即可，避免在 `frameworks/weknora/` 中留改动、备份或临时文件。[版本锁](frameworks/versions.json) 固定上游提交及压缩包摘要。[扩展清单](extensions/weknora/im/upstream.json) 记录已适配的版本、原始 IM 目录摘要和补丁清单。
+WeKnora 继续负责绑定、权限、会话、消息路由与智能体执行。后端通过 [代理](extensions/weknora/im-runtime/proxy/) 把钉钉收发交给独立进程，进程复用官方 Stream 客户端和适配器及项目附件扩展。守护程序负责版本切换和进程退出后的拉起。管理服务不挂载 Docker 套接字、完整环境文件、数据库或业务文件卷，不新增对外端口。配置经[本机 Unix 套接字](extensions/weknora/im-runtime/wire/)传递，凭据只在进程内存中使用。
 
-1. [构建脚本](docker/weknora/compile.sh) 创建临时目录。[组装程序](scripts/im_overlay.py) 校验版本和目录摘要，复制上游 `internal/im/`，在副本中执行 `git apply --no-index` 并放入扩展文件。需要主机安装 Git。
-2. 构建容器将上游源码挂到 `/app`，将临时副本只读挂到 `/app/internal/im`。采购会话与考勤的既有构建适配仍单独挂载。构建结束清理临时目录，运行容器直接使用编译后的程序。
-3. [镜像版本计算](scripts/wk_stack.py) 同时考虑上游版本、IM 文件、构建脚本和会话适配。升级时先比对上游接口，核对补丁、调整扩展并更新清单。出现版本不符、文件冲突、补丁失败时停止发布，不能跳过校验。
+[版本锁](frameworks/versions.json) 固定上游提交及源码摘要。[组装程序](scripts/im_overlay.py) 依据[扩展清单](extensions/weknora/im/upstream.json)校验并复制官方 `internal/im/`，仅在临时副本中应用项目补丁和扩展。[编译脚本](docker/weknora/compile.sh) 将上游和副本只读挂载，退出后删除临时目录。后端编入稳定代理，钉钉进程编入真实适配器。两者分别计算版本，单独修改 `im/dingtalk/` 不改变后端镜像标签。升级上游时检查接口、用户身份、补丁与摘要。不要直接修改 `frameworks/weknora/`。
+
+#### 新增其他渠道扩展
+
+其他渠道继续使用构建时自动发现。以飞书为例，在 `extensions/weknora/im/feishu/` 新建 `sy_receipt.go`，使用 `package feishu`，文件名与上游错开。新增函数要有调用方，需要调整上游调用点时将最小补丁放入 `patches/` 并更新清单。执行 `./manage up` 后再检查服务状态。构建日志 `IM build: app channel extensions: dingtalk, feishu` 仅表示发现扩展，机器人在线情况需另外确认。
+
+- 可识别的包来自上游 `internal/im/<包名>/factory.go`。当前有 `dingtalk`、`feishu`（含 Lark）、`wecom`、`wechat`、`qqbot`、`slack`、`telegram`、`mattermost` 和 `yunzhijia`。全新平台还需实现并注册适配器、接入后台配置。独立进程发布目前仅支持钉钉。
+- `common/`、`attendance/`、`tests/` 和 `patches/` 保留原用途。空目录、仅含说明文件的目录会略过。含 Go 文件的未知目录、符号链接、重名或缺少 `required_channels` 指定的必需渠道会阻止构建。
 
 #### 测试与发布
 
-在项目根目录操作。新机器先完成首次构建，准备好构建镜像、Rust 库和 Go 依赖缓存。
+首次构建准备好工具链、Rust 库和 Go 缓存后，可在根目录执行 `./manage sources`、`./manage check` 和 `./manage test-im`。IM 测试在断网容器中验证渠道、代理、回调隔离和模拟附件收发，使用独立的测试目录。
 
-```sh
-./manage sources
-./manage check
-./manage status
-```
-
-**可选的离线测试**　`./manage test-im` 在断网容器中运行 IM 主包及全部渠道子包的测试，使用模拟消息和附件。它不会连接机器人、读取业务卷或调用模型。已有站点执行 `./manage up` 会按版本构建并应用变化。首次构建或需要强制重编时见下方管理命令。
-
-**实机检查**　确认 WeKnora 后台对应渠道已启用、关联的智能体正确。查看应用本次启动后的日志，`[sy-im] dingtalk stream ready` 表示一次 WebSocket 握手成功。用不同的 `channel_ref` 去重，重连也会产生记录。随后检查服务健康和重连错误，并按表格从钉钉客户端检查实际投递。
+**实机检查**　先用 `./manage status` 和 `./manage plugin status` 查看服务和连接。用 `./manage logs weknora` 查看 `wk-im-plugins` 的启动记录及 `[sy-im] dingtalk stream ready`。按本次进程启动后的 `channel_ref` 去重统计握手。连接数异常时检查渠道启用状态、代理与白名单，以及共享套接字目录是否可由两个服务的运行用户访问。当前两个进程均以 UID 1000 访问专用目录。最后按上表从钉钉客户端检查实际收件和回传。
 
 **配置和迁移**　渠道、绑定和凭据由 WeKnora 在数据库管理。已有环境重建镜像不需要重建机器人。新服务器应恢复数据库、配套密钥和文件卷，或在后台逐个配置渠道。只克隆项目无法还原真实绑定。保留现有代理与白名单，首次安装脚本会加入 `api.dingtalk.com` 和 `oapi.dingtalk.com`。不要提交运行配置、聊天数据、密钥或用户上传的文件。
 
-**回退**　发布前记录当前应用镜像和 Compose 配置。若新镜像验证失败，恢复配置并仅重建 WeKnora 的 `app` 服务。保留其他服务、原有网络和数据卷，复核渠道握手后再安排下一次发布。
+**整体回退**　若更新涉及后端及协议，按同一版源码恢复后端、插件与编排配置，保留网络和数据卷。若回退到接入独立进程之前的旧版，先停用管理服务以免重复连接。
 
 ## 跟一次请求
 
@@ -275,6 +284,7 @@ cp .env.example .env
 | --- | --- |
 | 提示词、技能、采购 MCP 策略 | 后台修改并验证，等自动同步或执行 `./manage agent-sync`，无需重建镜像。跨站点发布先预览 `./manage agent-import` |
 | 采购服务、工作台前端、Frappe 钩子 | `./manage frappe` 编译工作台、重新加载采购服务并清理缓存。标准字段变化另行执行站点迁移 |
+| 钉钉扩展 | `./manage plugin reload dingtalk`，见[渠道更新和回滚](#单独更新钉钉) |
 | 连接器、嵌入页、构建适配 | `./manage weknora` 做检查、构建并重建助手应用服务。首次进入嵌入页会按版本刷新个人工具元数据，参数变更后检查实际工具描述 |
 | 两侧代码一起变化 | `./manage deploy`。如果同时改了技能、助手配置、权限或数据库视图，逐项同步已有站点并核验 |
 | 只改文档或测试 | `./manage check` 即可，无需重建服务 |
@@ -297,6 +307,7 @@ cp .env.example .env
 |---|---|
 | `/tmp/sy-verify-*/candidate/` | 上次发布前单独导出 Git 候选版本做测试的隔离副本。测试完成即删除，不承载站点或生产服务 |
 | `runtime/weknora/build/overlay.*/` | 每次编译和运行 IM 测试时创建。内含 IM 临时副本、采购会话与考勤适配文件，脚本退出后清理 |
+| `runtime/weknora/im-plugins/` | `plugins/dingtalk/` 保存按版本命名的可执行文件、目标版本和回滚标记，`state/` 保存当前和上一版状态，`sockets/` 用于进程通信。交由管理命令维护 |
 | `runtime/weknora/build/out/` | 持久保留的镜像构建输入，含 WeKnora 可执行文件、配置模板和迁移脚本 |
 | `runtime/weknora/build/{gomod,gocache,cargo,rustsrc}/` | 可复用依赖、编译缓存和 Rust 依赖源码。离线测试依赖这些缓存 |
 
@@ -309,6 +320,8 @@ cp .env.example .env
 | `./manage up`、`./manage status --detail` | 启动两组服务、查看健康状态和开发模式 |
 | `./manage logs weknora`、`./manage logs frappe` | 分组查看日志。分享前去掉密钥、会话信息和业务内容 |
 | `./manage restart weknora`、`./manage stop` | 重启助手，或停止整套服务并保留卷。重启也可指定 `frappe`、`all` |
+| `./manage plugin status` | 查看钉钉进程、活动版本、上版、握手及在途收发 |
+| `./manage plugin reload dingtalk`、`./manage plugin rollback dingtalk` | 独立发布或回滚钉钉，保留后端进程 |
 | `./manage test-im` | 在断网容器内测试 IM 及全部渠道子包 |
 | `./manage sources` | 补全并检查锁定的上游源码 |
 | `./manage build-frappe`、`./manage build-weknora` | 仅构建对应镜像，不切换正在运行的容器 |

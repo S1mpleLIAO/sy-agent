@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/im"
+	"github.com/Tencent/WeKnora/internal/im/sywire"
 	"github.com/Tencent/WeKnora/internal/logger"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
 )
@@ -74,7 +75,7 @@ var downloadHTTPClient = &http.Client{
 // SendFile uploads a generated file to DingTalk media storage and sends it to
 // the current conversation as a native file message. Implements im.FileSender.
 func (a *Adapter) SendFile(ctx context.Context, msg *im.IncomingMessage, fileName, fileType string, reader io.Reader) error {
-	const maxDingTalkFileBytes = 20 << 20
+	const maxDingTalkFileBytes = sywire.FileLimit
 	data, err := io.ReadAll(io.LimitReader(reader, maxDingTalkFileBytes+1))
 	if err != nil {
 		return fmt.Errorf("read dingtalk file: %w", err)

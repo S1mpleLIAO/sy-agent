@@ -16,7 +16,13 @@ fi
 # A nested read-only bind masks only internal/im, leaving the official tree intact.
 stage=$(mktemp -d "$d/overlay.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-python3 -B scripts/im_overlay.py "$src/internal/im" "$stage/im" "$REVISION"
+case "${1:-}" in
+  --plugin) target=worker ;;
+  --test-im) target=test ;;
+  "") target=app ;;
+  *) echo "Unknown build mode" >&2; exit 2 ;;
+esac
+python3 -B scripts/im_overlay.py "$src/internal/im" "$stage/im" "$REVISION" "$target"
 hook=internal/agent/tools/mcp_tool.go
 qa=internal/handler/session/qa.go
 python3 docker/weknora/with_session.py "$src/$hook" "$stage/sy_mcp_tool.go" "$src/$qa" "$stage/sy_qa.go"
@@ -28,7 +34,15 @@ mounts=(
   -v "$d/gomod:/go/pkg/mod" -v "$d/gocache:/root/.cache/go-build"
   -e GOMAXPROCS=8 -w /app
 )
-if [[ ${1:-} == --test-im ]]; then
+if [[ "$target" == worker ]]; then
+  : "${IM_OUTPUT:?missing private plugin build directory}"
+  docker run --rm --network host "${mounts[@]}" -e https_proxy -e http_proxy \
+    -e 'GOPROXY=https://goproxy.io|https://proxy.golang.org|https://goproxy.cn' \
+    -v "$IM_OUTPUT:/out" "$goimage" go build -buildvcs=false -tags anydoc \
+    -ldflags="-s -w" -o /out/dingtalk ./internal/im/syworker
+  exit 0
+fi
+if [[ "$target" == test ]]; then
   # No network, secrets, user uploads or production job directory in these tests.
   docker run --rm --network none "${mounts[@]}" \
     --tmpfs /attendance:rw,nosuid,nodev,noexec,size=8m,mode=1777 \

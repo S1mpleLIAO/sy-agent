@@ -3,11 +3,13 @@ import fcntl
 import subprocess
 from instance import HOME
 import wk_stack as wk
+import im_plugins
 
 FRAPPE=('db','redis-queue','backend','frontend')
 GROUPS=('all','frappe','weknora')
 
 def register(commands):
+    im_plugins.register(commands)
     for name, text in [('up','启动采购与智能助手'),('stop','停止服务并保留数据'),('restart','重启一组或全部服务'),
                        ('logs','查看服务日志'),('sources','校验框架源码'),('build-frappe','编译 Frappe'),
                        ('build-weknora','编译 WeKnora')]:
@@ -25,6 +27,8 @@ def summary(cmd):
         if title=='WeKnora' and (HOME/'attendance/keys/token').is_file():
             group=(*group,'wk-attendance')
         if title=='WeKnora':
+            if im_plugins.SERVICE in states or (im_plugins.RELEASES/'desired').is_file():
+                group = (*group, im_plugins.SERVICE)
             from wk_graph import enabled
             if enabled():group=(*group,'neo4j')
             import bid_stack
@@ -50,6 +54,8 @@ def execute(args,root,cmd):
     HOME.mkdir(mode=0o700,exist_ok=True)
     with (HOME/'.deploy.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if action=='plugin':
+            return im_plugins.execute(args)
         if action=='sources':
             for name in ('frappe','weknora'):source(root,name)
             return

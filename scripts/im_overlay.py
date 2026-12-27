@@ -12,12 +12,14 @@ IM = ROOT / "extensions/weknora/im"
 ROOT_GROUPS = ("common", "attendance", "tests")
 
 
-def source_digest(directory):
+def source_digest(directory, exclude=()):
+    if not directory.is_dir() or directory.is_symlink():
+        raise ValueError(f"Invalid IM directory: {directory.name}")
     h = hashlib.sha256()
     for path in sorted(directory.rglob("*")):
         if path.is_symlink():
             raise ValueError("Unexpected link in IM source")
-        if path.is_file():
+        if path.is_file() and path.relative_to(directory).parts[0] not in exclude:
             h.update(path.relative_to(directory).as_posix().encode() + b"\0")
             h.update(hashlib.sha256(path.read_bytes()).digest())
     return h.hexdigest()
@@ -30,8 +32,42 @@ def app_digest(root=ROOT):
                  docker / "attendance.go.inc", docker / "app.Dockerfile",
                  root / "scripts/im_overlay.py"):
         h.update(hashlib.sha256(path.read_bytes()).digest())
-    h.update(source_digest(root / "extensions/weknora/im").encode())
+    # The app links a stable proxy. The native transport changes independently.
+    ext = root / "extensions/weknora"
+    h.update(source_digest(ext / "im", exclude={"dingtalk"}).encode())
+    for name in ("proxy", "wire"):
+        h.update(source_digest(ext / "im-runtime" / name).encode())
     return h.hexdigest()[:12]
+
+
+def plugin_digest(root=ROOT):
+    """Version the independently built DingTalk binary and its shared Go inputs."""
+    ext = root / "extensions/weknora"
+    h = hashlib.sha256()
+    for name in ("im/dingtalk", "im/common", "im/attendance", "im/patches",
+                 "im-runtime/worker", "im-runtime/wire"):
+        h.update(source_digest(ext / name).encode())
+    for path in (ext / "im/upstream.json", root / "docker/weknora/compile.sh",
+                 root / "scripts/im_overlay.py"):
+        h.update(hashlib.sha256(path.read_bytes()).digest())
+    return h.hexdigest()[:16]
+
+
+def prepare_runtime(target, mode, runtime):
+    """Only called on the disposable IM tree after the upstream checks."""
+    if mode not in ("app", "worker", "test"):
+        raise ValueError("Invalid IM build target")
+    source_digest(runtime)  # reject links before following any source paths
+    shutil.copytree(runtime / "wire", target / "sywire")
+    if mode == "app":
+        # Swap the package on the temporary tree only. No channel implementation
+        # is linked to the application through the native NewFactory call site.
+        shutil.rmtree(target / "dingtalk")
+        shutil.copytree(runtime / "proxy", target / "dingtalk")
+    else:
+        shutil.copytree(runtime / "worker", target / "syworker")
+        if mode == "test":
+            shutil.copytree(runtime / "proxy", target / "syproxy")
 
 
 def discover_channels(source, extension, required):
@@ -86,7 +122,8 @@ def assemble(source, target, revision, extension=IM):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("usage: im_overlay.py <upstream internal/im> <new temporary directory> <revision>")
+    if len(sys.argv) != 5:
+        sys.exit("usage: im_overlay.py <upstream internal/im> <new temporary directory> <revision> app|worker|test")
     channels = assemble(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
-    print("IM channel extensions:", ", ".join(channels), flush=True)
+    prepare_runtime(Path(sys.argv[2]), sys.argv[4], IM.parent / "im-runtime")
+    print("IM build:", sys.argv[4], "channel extensions:", ", ".join(channels), flush=True)

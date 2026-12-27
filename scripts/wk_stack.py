@@ -1,6 +1,7 @@
 """Use the original compose namespaces so attaching the stack never changes the volumes."""
 from pathlib import Path
 import os, json, subprocess, re
+import im_plugins
 from urllib.parse import urlsplit
 from instance import ROOT, HOME, save, project, names
 from upstream import source, locks
@@ -56,6 +57,7 @@ def build(force=False):
         if expected != tags():
             raise ValueError('构建期间扩展文件发生变化，请重新构建')
         dockerfile(key,expected[key],ctx)
+    return im_plugins.prepare()
 
 def origin(url):
     u=urlsplit(url)
@@ -96,7 +98,7 @@ def reconcile():
         save(p/rel,body,0o644 if not rel.startswith(('ops/','roles/')) else 0o600)
     cfg=WK/'compose.yaml'
     data=yaml.safe_load(cfg.read_text())
-    if data.get('name')!=names()[2] or set(data['services'])-{'wk-attendance','neo4j','wk-bid'}!=set(WK_GROUP):
+    if data.get('name')!=names()[2] or set(data['services'])-{'wk-attendance','neo4j','wk-bid',im_plugins.SERVICE}!=set(WK_GROUP):
         raise ValueError('WeKnora 运行配置与当前版本不匹配')
     # Only export approved, immutable files. The original archive is never mounted.
     export_root=HOME/'bid-exports'
@@ -121,6 +123,7 @@ def reconcile():
     wk_graph.attach(data)
     import bid_stack
     bid_stack.attach(data,tags()['docreader'])
+    im_plugins.attach(data)
     save(cfg,yaml.safe_dump(data,sort_keys=False,width=420))
     run(*command(),'config','--quiet')
 
@@ -142,12 +145,13 @@ def up(force=False):
     from installer import site
     check_instance()
     site('portal')
-    build()
+    version = build()
     reconcile()
     optional=['wk-attendance'] if (HOME/'attendance/keys/token').is_file() else []
     import bid_stack
     if bid_stack.enabled():optional.append('wk-bid')
     args=['--force-recreate'] if force else []
     run(*command(),'up','-d','--no-build','--pull','never','--wait','--wait-timeout','250',*args,
-        *(['--no-deps','frontend','app','wk-procure','wk-skill-gate','docreader',*optional] if force else []))
+        *(['--no-deps','frontend','app','wk-procure','wk-skill-gate','docreader',im_plugins.SERVICE,*optional] if force else []))
+    im_plugins.after_up(version)
     run('python3','-B','ops/members.py',cwd=WK/'procurement')

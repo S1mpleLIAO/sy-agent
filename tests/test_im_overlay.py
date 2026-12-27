@@ -111,7 +111,7 @@ class OverlayTests(unittest.TestCase):
         pin = json.loads((IM / "upstream.json").read_text())
         self.assertEqual(lock["revision"], pin["revision"])
         self.assertEqual(pin["patches"], sorted(f.name for f in (IM / "patches").glob("*.patch")))
-        for directory in ("docker/weknora", "extensions/weknora/im"):
+        for directory in ("docker/weknora", "extensions/weknora/im", "extensions/weknora/im-runtime"):
             shutil.copytree(ROOT / directory, self.tmp / directory)
         (self.tmp / "scripts").mkdir()
         shutil.copyfile(ROOT / "scripts/im_overlay.py", self.tmp / "scripts/im_overlay.py")
@@ -128,7 +128,36 @@ class OverlayTests(unittest.TestCase):
         self.assertEqual(app_digest(), app_digest(self.tmp))
         with (self.tmp / "extensions/weknora/im/dingtalk/sy_files.go").open("a") as f:
             f.write("// new version\n")
+        self.assertEqual(app_digest(), app_digest(self.tmp))
+        from im_overlay import plugin_digest
+        self.assertNotEqual(plugin_digest(), plugin_digest(self.tmp))
+        worker = self.tmp / "extensions/weknora/im-runtime/worker/change.go"
+        worker.write_text("package main")
+        self.assertEqual(app_digest(), app_digest(self.tmp))
+        changed = plugin_digest(self.tmp)
+        worker.unlink()
+        self.assertNotEqual(changed, plugin_digest(self.tmp))
+        wire = self.tmp / "extensions/weknora/im-runtime/wire/change.go"
+        wire.write_text("package sywire")
         self.assertNotEqual(app_digest(), app_digest(self.tmp))
+        self.assertNotEqual(changed, plugin_digest(self.tmp))
+
+    def test_app_has_proxy_and_only_worker_has_real_dingtalk(self):
+        from im_overlay import prepare_runtime
+        runtime = self.tmp / "runtime"
+        for sub in ("wire", "worker", "proxy"):
+            (runtime / sub).mkdir(parents=True)
+            (runtime / sub / (sub + ".go")).write_text("// " + sub)
+        for mode in ("app", "worker", "test"):
+            tree = self.tmp / mode
+            assemble(self.src, tree, "testrev", self.ext)
+            prepare_runtime(tree, mode, runtime)
+            self.assertTrue((tree / "sywire/wire.go").is_file())
+            self.assertEqual((tree / "dingtalk/proxy.go").exists(), mode == "app")
+            self.assertEqual((tree / "dingtalk/dingtalk.go").exists(), mode != "app")
+            self.assertEqual((tree / "syworker/worker.go").exists(), mode != "app")
+            self.assertEqual((tree / "syproxy/proxy.go").exists(), mode == "test")
+        self.assertEqual(source_digest(self.src), self.pin)
 
     def test_real_overlay_when_upstream_present(self):
         source = ROOT / "frameworks/weknora/internal/im"
