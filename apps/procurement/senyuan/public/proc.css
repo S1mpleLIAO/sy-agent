@@ -10,6 +10,9 @@
 .sa-card .sa-balance{font-size:13px;color:#1f6e66}
 .sa-card .sa-opt{background:#f0f6ff;color:#2058ac;font-size:12px;white-space:normal;min-height:34px;height:auto}
 .sa-new{min-width:0}.sa-diff label{font-size:13px}
+.sa-parts-head{display:flex;justify-content:flex-end;align-items:center;margin:0 0 2px}
+.sa-reset{width:64px;height:31px;min-width:0;border-radius:6px;border:1px solid #d7655a;background:#fdecea;color:#c0392b;font-weight:600;font-size:12px;padding:0}
+.sa-reset:hover{background:#f7d2ce;border-color:#c0392b}
 #sy-chat .sy-note{background:#eef7ff;color:#295584}
 #dlg .sa-plan .sc{max-height:290px}
 #dlg .sa-plan details{overflow-wrap:anywhere}

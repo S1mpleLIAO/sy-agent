@@ -4,7 +4,7 @@
  "module": "Senyuan",
  "engine": "InnoDB",
  "creation": "2026-12-17 08:00:00",
- "modified": "2026-12-18 15:50:00",
+ "modified": "2026-12-22 16:39:00",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "istable": 0,
@@ -17,6 +17,8 @@
   "line_number",
   "plan_date",
   "origin_label",
+  "purchase_category",
+  "purchaser",
   "item_title",
   "specification",
   "product_code",
@@ -316,6 +318,22 @@
    "fieldtype": "Small Text",
    "hidden": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "purchase_category",
+   "label": "采购类别",
+   "fieldtype": "Link",
+   "options": "SY Purchase Category",
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "purchaser",
+   "label": "采购负责人",
+   "fieldtype": "Link",
+   "options": "User",
+   "in_standard_filter": 1,
+   "search_index": 1
   }
  ],
  "permissions": [

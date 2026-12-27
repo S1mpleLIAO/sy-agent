@@ -58,7 +58,7 @@
 
 ## SY Ledger
 
-[模型定义](../apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.json) · [控制器](../apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.py) · 数据表 `tabSY Ledger` · 主表 · 43 个字段
+[模型定义](../apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.json) · [控制器](../apps/procurement/senyuan/senyuan/doctype/sy_ledger/sy_ledger.py) · 数据表 `tabSY Ledger` · 主表 · 45 个字段
 
 命名规则为 `format:TZ-{######}`。
 
@@ -69,6 +69,8 @@
 | `line_number` | 原序号 | Int | — | 标准列表 |
 | `plan_date` | 计划日期 | Date | — | — |
 | `origin_label` | 出处 | Data | — | — |
+| `purchase_category` | 采购类别 | Link | SY Purchase Category | — |
+| `purchaser` | 采购负责人 | Link | User | — |
 | `item_title` | 品名 | Small Text | — | 必填 |
 | `specification` | 规格或材质 | Small Text | — | — |
 | `product_code` | 产品编码 | Data | — | — |
@@ -127,7 +129,7 @@
 
 ## SY Plan
 
-[模型定义](../apps/procurement/senyuan/senyuan/doctype/sy_plan/sy_plan.json) · [控制器](../apps/procurement/senyuan/senyuan/doctype/sy_plan/sy_plan.py) · 数据表 `tabSY Plan` · 主表 · 10 个字段
+[模型定义](../apps/procurement/senyuan/senyuan/doctype/sy_plan/sy_plan.json) · [控制器](../apps/procurement/senyuan/senyuan/doctype/sy_plan/sy_plan.py) · 数据表 `tabSY Plan` · 主表 · 12 个字段
 
 命名规则为 `field:plan_no`。
 
@@ -136,6 +138,8 @@
 | `plan_no` | 计划编号 | Data | — | 必填、唯一、标准列表 |
 | `plan_date` | 计划日期 | Date | — | 标准列表 |
 | `origin_label` | 出处 | Data | — | 标准列表 |
+| `purchase_category` | 采购类别 | Link | SY Purchase Category | — |
+| `purchaser` | 采购负责人 | Link | User | — |
 | `original_name` | 原始文件名 | Data | — | — |
 | `original_file` | 原始文件 | Attach | — | — |
 | `sheet_list` | 工作表清单 | Small Text | — | — |
@@ -162,6 +166,21 @@
 | `plan_note` | 计划备注 | Small Text | — | — |
 | `extra_note` | 原表补充信息 | Small Text | — | — |
 | `sy_drawing` | 图纸编号 | Data | — | 只读、隐藏 |
+
+## SY Purchase Category
+
+[模型定义](../apps/procurement/senyuan/senyuan/doctype/sy_purchase_category/sy_purchase_category.json) · [控制器](../apps/procurement/senyuan/senyuan/doctype/sy_purchase_category/sy_purchase_category.py) · 数据表 `tabSY Purchase Category` · 主表 · 6 个字段
+
+命名规则为 `field:category_name`。
+
+| 字段 | 业务名称 | 类型 | 选项或关联 | 属性 |
+|---|---|---|---|---|
+| `category_name` | 采购类别 | Data | — | 必填、唯一、标准列表 |
+| `enabled` | 启用 | Check | — | 标准列表 |
+| `source_label` | 匹配出处 | Data | — | 标准列表 |
+| `plan_prefix` | 计划编号前缀 | Data | — | 标准列表 |
+| `default_purchaser` | 默认负责人 | Link | User | 标准列表 |
+| `remarks` | 备注 | Small Text | — | — |
 
 ## SY Supplier
 

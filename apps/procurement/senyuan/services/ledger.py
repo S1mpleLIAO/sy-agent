@@ -16,6 +16,7 @@ from senyuan.sourcing import norm
 
 from . import common as a
 from .allocation import allocations, balance
+from .assignment import inherit, resolve, update
 from .common import (
     CATS,
     CON,
@@ -213,7 +214,8 @@ def _link(p, l, prior, left):
     save(
         prior,
         "关联采购计划",
-        [("采购计划编号", None, p.name), ("计划明细行", None, k)],
+        [("采购计划编号", None, p.name), ("计划明细行", None, k)]
+        + inherit(p, prior, fill_only=True),
         reason="人工确认同一采购需求",
     )
     return [prior.name]
@@ -238,7 +240,7 @@ def _create(p, l, extensions, parts, waived, reason, first_allocation):
         save(
             doc,
             "计划生成",
-            extra
+            extra + inherit(p, doc)
             + [
                 ("采购计划", None, p.name + " 第" + k + "行"),
                 ("采购数量", None, str(part["qty"])),
@@ -372,6 +374,9 @@ def change(data):
             doc.received_on = today() if doc.arrival_state == "已到货" else None
         updated = clean_row(doc)
         diffs = [(LABEL[k], old[k], v) for k, v in updated.items() if old[k] != v]
+        if new or "purchaseCategory" in changes or "buyer" in changes:
+            values = resolve(changes, doc.origin_label, current=None if new else doc)
+            diffs.extend(update(doc, values))
         extra_diffs, pending = ex.apply(doc, ext, files, meta)
         diffs.extend(extra_diffs)
         if attach_data:

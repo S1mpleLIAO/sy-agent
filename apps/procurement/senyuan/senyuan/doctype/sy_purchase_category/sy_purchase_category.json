@@ -1,0 +1,82 @@
+{
+ "doctype": "DocType",
+ "name": "SY Purchase Category",
+ "module": "Senyuan",
+ "engine": "InnoDB",
+ "autoname": "field:category_name",
+ "creation": "2026-12-22 16:39:00",
+ "modified": "2026-12-22 16:39:00",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "category_name",
+  "enabled",
+  "source_label",
+  "plan_prefix",
+  "default_purchaser",
+  "remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "category_name",
+   "label": "采购类别",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "source_label",
+   "label": "匹配出处",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "description": "与采购计划或手工台账的出处完整匹配，如「液压」。"
+  },
+  {
+   "fieldname": "plan_prefix",
+   "label": "计划编号前缀",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "description": "填写连字符前的字母或数字，例如 YY 对应 YY-001。出处与前缀存在冲突时留待人工选择。"
+  },
+  {
+   "fieldname": "default_purchaser",
+   "label": "默认负责人",
+   "fieldtype": "Link",
+   "options": "User",
+   "in_list_view": 1,
+   "description": "请选择已启用的森远采购员。留空表示待分配。保存只影响新记录，已有计划请在采购工作台调整分工。"
+  },
+  {
+   "fieldname": "remarks",
+   "label": "备注",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  },
+  {
+   "role": "森远采购员",
+   "read": 1
+  }
+ ],
+ "sort_field": "category_name",
+ "sort_order": "ASC"
+}

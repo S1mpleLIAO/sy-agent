@@ -45,6 +45,13 @@ def create_plan(data):
 
 
 @frappe.whitelist(methods=["POST"])
+def assign_plan(data):
+    from .services.assignment import assign_plan as assign
+
+    return assign(data)
+
+
+@frappe.whitelist(methods=["POST"])
 def edit_line(data):
     return _plans.edit_line(data)
 

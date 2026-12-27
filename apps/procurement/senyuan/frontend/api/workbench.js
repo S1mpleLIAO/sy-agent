@@ -38,10 +38,15 @@ async function rpc(name, data = null, params = {}) {
   }
   return json.message;
 }
-async function sync() {
-  ui.state = await rpc('workspace');
+async function sync({ background = false } = {}) {
+  const previous = ui.state;
+  const next = await rpc('workspace');
+  // Do not replace a newer response or the data behind an open editor.
+  if (background && (previous !== ui.state || $('dlg').open)) return false;
+  ui.state = next;
   ui.suppliers = ui.state.suppliers;
   ui.state.rows.forEach(describePending);
+  return true;
 }
 async function refresh() {
   try {

@@ -1,4 +1,6 @@
 import { $, esc, icon, btn, link, opt, uniq, cats, stages, labels } from '../components/controls.js';
+import { inScope } from '../dashboard/metrics.js';
+import { groupFilters } from '../forms/assignment.js';
 import { ui } from '../state.js';
 import { count, render, rules } from '../workspace/navigation.js';
 import { extensions, extKey, extFilters } from '../forms/extra-fields.js';
@@ -81,6 +83,7 @@ const planHeaders = {
   due: '计划供货时间',
   code: '产品编码',
   src: '出处',
+  purchaseCategory: '采购类别', buyerName: '采购负责人',
   note: '计划备注',
   progress: '生成进度',
 };
@@ -111,7 +114,7 @@ function localDay(offset = 0) {
 }
 function ledgerFilters(a) {
   const more = ['order', 'arr', 'pay', 'bill', 'no', 'src'];
-  const n = more.filter((k) => ui.filters[k]).length + extensions().filter((f) => ui.filters[extKey(f)]).length;
+  const n = ['category','buyer',...more].filter((k) => ui.filters[k]).length + extensions().filter((f) => ui.filters[extKey(f)]).length;
   return (
     '<div class="tools sy-ledger-filter">' +
     searchBox('搜索台账').replace(
@@ -119,7 +122,7 @@ function ledgerFilters(a) {
       'type="search" title="搜索台账号、计划编号、供应商、品名或合同"',
     ) +
     supplierFilter(a) +
-    filter('category', '全部类别', cats) +
+    groupFilters(ui.filters,false,'purchaseCategory') +
     filter('type', '全部进度', Object.keys(rules)) +
     dateTools() +
     btn(
@@ -132,7 +135,7 @@ function ledgerFilters(a) {
     '</div>' +
     (ui.expanded
       ? '<div class="tools sy-optional">' +
-        more
+        groupFilters(ui.filters,false,'buyer') + filter('category', '全部物料类别', cats) + more
           .map((k) => filter(k, '全部' + labels[k], !stages[k] ? uniq(a.map((r) => r[k])) : stages[k]))
           .join('') +
         extFilters() +
@@ -216,7 +219,7 @@ function planMatches() {
     progressMatches = (state) => (type === '未全部生成' ? state !== '已生成' : state === type),
     result = [];
   for (const p of ui.state.plans) {
-    if (!byDue && !inDates(p)) continue;
+    if (!inScope(p, ui.filters) || (!byDue && !inDates(p))) continue;
     if (type && !ui.byLine && !progressMatches(pstate(p))) continue;
     const groupHit = match(p, s);
     const matches = p.lines.filter(
@@ -235,7 +238,7 @@ function asLines(groups) {
       ...l,
       no: p.no,
       date: p.date,
-      src: p.src,
+      src: p.src, purchaseCategory: p.purchaseCategory, buyer: p.buyer, buyerName: p.buyerName,
       createdAt: p.createdAt,
       importDay: p.importDay,
       createdDay: p.createdDay,
@@ -245,10 +248,10 @@ function asLines(groups) {
 }
 function ledgerMatches(r, s) {
   return (
-    inDates(r) &&
+    inDates(r) && inScope(r,ui.filters) &&
     match(r, s) &&
     Object.entries(ui.filters).every(
-      ([k, v]) => !v || (k === 'type' ? rules[v](r) : (k === 'vendor' ? r.vendor || r.sheet : r[k]) === v),
+      ([k, v]) => !v || ['purchaseCategory','buyer'].includes(k) || (k === 'type' ? rules[v](r) : (k === 'vendor' ? r.vendor || r.sheet : r[k]) === v),
     )
   );
 }

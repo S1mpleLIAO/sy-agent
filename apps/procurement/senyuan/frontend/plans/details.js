@@ -1,3 +1,4 @@
+import { assignmentFields, bindAssignment, planOwner } from '../forms/assignment.js';
 import {
   $,
   esc,
@@ -144,7 +145,7 @@ function detail(no) {
         '</details>'
       : '') +
       `<div class="between actions"><div>${p.date}　${esc(p.src)}　${p.importDay ? '导入时间' : '手动创建时间'} ${esc(p.createdAt || '未记录')}　共 ${p.lines.length} 条　已生成 ${count(p)} 条</div>${p.file ? btn('查看原件 · ' + p.sheetNames.length + ' 张', 'preview(' + attr(no) + ')', 'FileSpreadsheet') + ' ' + btn('下载原件', 'downloadPlan(' + attr(no) + ')', 'Download') : ''}</div>` +
-      warning(p) +
+      planOwner(p) + warning(p) +
       linesGrid(p) +
       `<small>已生成台账的计划明细保留原始记录，交期与实际采购数量可在台账中调整。</small>`,
     '',
@@ -190,12 +191,12 @@ function editLine(no, i) {
 function newPlan() {
   modal(
     '手动新增采购计划',
-    `<div class="grid">${field('no', '', 'text', '', '计划编号', true) + field('date', today, 'date', '', '计划日期', true) + field('src', '液压')}</div><div class="between"><h3>物料明细</h3>${btn('添加一行', 'addLine()', 'Plus')}</div><div class="stack" id="lines"></div>`,
+    `<div class="grid">${field('no', '', 'text', '', '计划编号', true) + field('date', today, 'date', '', '计划日期', true) + field('src', '液压') + assignmentFields()}</div><div class="between"><h3>物料明细</h3>${btn('添加一行', 'addLine()', 'Plus')}</div><div class="stack" id="lines"></div>`,
     '保存计划',
     (d, f) => {
       let p = {
         no: d.no.trim(),
-        src: d.src,
+        src: d.src, purchaseCategory: d.purchaseCategory, buyer: d.buyer,
         date: d.date,
         lines: [...$('lines').children].map((el, i) => ({
           n: i + 1,
@@ -206,6 +207,7 @@ function newPlan() {
       return insertPlan(p);
     },
   );
+  bindAssignment($('dlg'),{},true);
   addLine();
 }
 function addLine() {
@@ -225,7 +227,7 @@ async function insertPlan(p, file) {
   let no = await send('create_plan', {
     no: p.no,
     date: p.date,
-    src: p.src,
+    src: p.src, purchaseCategory: p.purchaseCategory, buyer: p.buyer,
     ...(file ? { filename: file.name, filedata: await to64(file) } : { lines: p.lines }),
   });
   go(1);

@@ -1,3 +1,4 @@
+import { assignmentFields, bindAssignment } from '../forms/assignment.js';
 import {
   $,
   esc,
@@ -117,7 +118,7 @@ function edit(id) {
   modal(
     isNew ? '新增台账记录' : '编辑台账 · ' + r.ledger,
     info +
-      `<h3>采购执行</h3><div class="grid">${['amount', 'price', 'eta'].map((k) => ff(k, r[k], !!r.raw)).join('')}${isNew ? '' : selectF('category', cats, r.category)}${field('oa', r.oa, 'text', '', '原表 0A')}</div><h3>进度状态</h3><div class="grid">${Object.keys(
+      `<h3>采购执行</h3><div class="grid">${assignmentFields(r)}${['amount', 'price', 'eta'].map((k) => ff(k, r[k], !!r.raw)).join('')}${isNew ? '' : selectF('category', cats, r.category)}${field('oa', r.oa, 'text', '', '原表 0A')}</div><h3>进度状态</h3><div class="grid">${Object.keys(
         stages,
       )
         .map((k) => ff(k, r[k]))
@@ -130,6 +131,7 @@ function edit(id) {
     'drawer',
     extras,
   );
+  bindAssignment($('dlg'),{...r},isNew);
   if (!isNew) {
     let form = $('dlg').querySelector('form');
     if (r.sourceLine && form.elements.amount) {
@@ -180,7 +182,7 @@ function batch(ct = false) {
             .map((k) => ff(k, '', true))
             .join('') +
           ff('eta', '', true) +
-          vendorField('', true)) +
+          vendorField('', true) + assignmentFields({},true)) +
       '</div><small>' +
       (ct
         ? '将替换所选行原合同。一个合同只需上传一次附件，已有附件不能直接覆盖。'
@@ -194,6 +196,7 @@ function batch(ct = false) {
       return applyChanges(rows, data);
     },
   );
+  if (!ct) bindAssignment();
 }
 async function applyChanges(rows, values, isNew = false) {
   let file = $('attach')?.files[0];

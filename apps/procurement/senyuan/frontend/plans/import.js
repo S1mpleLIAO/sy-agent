@@ -1,3 +1,4 @@
+import { assignmentFields, bindAssignment, assignmentText } from '../forms/assignment.js';
 import { $, esc, attr, link, toast, modal, error, field } from '../components/controls.js';
 import { to64 } from '../api/workbench.js';
 import { tool, start, escRows, confirmOnce } from '../api/confirmation.js';
@@ -98,6 +99,7 @@ function uploadBatch(files) {
         }
       };
     },
+    {assignmentFields, bindAssignment, assignmentText},
   );
   $('dlg').addEventListener('close', dispose, { once: true });
 }
@@ -135,7 +137,7 @@ async function inspect(file, sheet, previous) {
         '</p><div class="grid">' +
         field('no', previous?.no ?? (r.no || r.fileno), 'text', '', '计划编号', true) +
         field('date', previous?.date ?? (r.date || r.fileday), 'date', '', '计划日期', true) +
-        field('src', previous?.src ?? r.src, 'text', '', '出处', true) +
+        field('src', previous?.src ?? r.src, 'text', '', '出处', true) + assignmentFields(previous) +
         '</div>' +
         '<label class="notice ' +
         (r.warning ? 'warn' : '') +
@@ -167,7 +169,7 @@ async function inspect(file, sheet, previous) {
           key: r.key,
           no: d.no,
           date: d.date,
-          src: d.src,
+          src: d.src, purchaseCategory: d.purchaseCategory, buyer: d.buyer,
           confirmed: !!d.confirmed,
         }).catch((e) => recover(e, form));
         if (!v || !form.isConnected || !$('dlg').open) return;
@@ -187,7 +189,7 @@ async function inspect(file, sheet, previous) {
           (v.warnings || []).map((w) => '<div class="notice warn">' + esc(w) + '</div>').join('') +
             '<p>' + esc(d.date) +
             '　' +
-            esc(d.src) +
+            esc(d.src) + '　' + assignmentText(d) +
             '　' +
             v.count +
             ' 条需求，另有 ' +
@@ -208,6 +210,7 @@ async function inspect(file, sheet, previous) {
       },
       'wide',
     );
+    bindAssignment($('dlg'),previous || {},true);
   }
   $('sy-sheet').onchange = (e) => {
     if (e.target.value) inspect(file, e.target.value).catch((x) => error(x.message));

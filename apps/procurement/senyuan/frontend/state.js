@@ -2,7 +2,7 @@
 export const ui = {
   suppliers: [],
   state: undefined,
-  page: ['#ledger', '#history'].includes(location.hash) ? 2 : 1,
+  page: ['#ledger', '#history'].includes(location.hash) ? 2 : location.hash === '#plans' ? 1 : 0,
   q: '',
   filters: {},
   idx: 1,

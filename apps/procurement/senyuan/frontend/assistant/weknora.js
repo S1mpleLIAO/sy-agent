@@ -40,12 +40,14 @@ async function connect() {
     timer = setTimeout(()=>reset('连接超时，请重试。'), 50000);
   } catch { if (current === serial) reset('登录已失效或无采购权限，请重新登录工作台。'); }
 }
-function hide() {
+let onReturn;
+function hide({ refresh = true } = {}) {
   mode = '';
   if(pane) pane.hidden = true;
   document.body.classList.remove('wk-page','wk-dock');
   $('wk-menu')?.classList.remove('on');
   $('wk-launch')?.setAttribute('aria-expanded','false');
+  if (refresh) onReturn();
 }
 function show(next) {
   if ($('dlg')?.open) return;
@@ -100,8 +102,9 @@ function show(next) {
     };
     setInterval(check,30000);
     document.addEventListener('visibilitychange',check);
-    window.addEventListener('pagehide',()=>{hide();reset();});
+    window.addEventListener('pagehide',()=>{hide({ refresh: false }); reset();});
   }
+  if (mode === 'page' && next === 'dock') onReturn();
   mode = next;
   pane.hidden = false;
   document.body.classList.toggle('wk-page',mode === 'page');
@@ -111,7 +114,8 @@ function show(next) {
   $('wk-mode').textContent = mode === 'page' ? '侧栏模式' : '全屏模式';
   connect();
 }
-export function renderWeKnora() {
+export function renderWeKnora(refreshWorkspace) {
+  onReturn = refreshWorkspace;
   if (!login) return;
   const entry = document.createElement('button');
   entry.id='wk-menu';

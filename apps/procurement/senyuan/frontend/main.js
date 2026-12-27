@@ -1,3 +1,4 @@
+import { assignPlan } from './forms/assignment.js';
 import { ui } from './state.js';
 import { boot, render, go, collapse } from './workspace/navigation.js';
 import { logout, refresh, downloadPlan, dlContract } from './api/workbench.js';
@@ -12,6 +13,7 @@ import { preview } from './plans/workbook.js';
 // Compatibility surface for the existing inline HTML actions. Module dependencies use imports.
 Object.assign(window, {
   render,
+  assignPlan,
   go,
   logout,
   collapse,

@@ -1,6 +1,8 @@
 """工作台查询和扩展字段。"""
 
 import json
+from decimal import Decimal, ROUND_HALF_UP
+from datetime import date
 
 import frappe
 import frappe.sessions
@@ -8,6 +10,7 @@ import frappe.sessions
 from senyuan.access import check
 
 from .allocation import allocations, balance
+from .assignment import CATEGORY, categories, directory
 from .common import (
     ARCH,
     CON,
@@ -28,7 +31,18 @@ def workspace():
     from senyuan import extra_fields as ex
 
     meta = ex.schema()
+    buyers = directory()
+    groups = categories()
+    for group in groups:
+        if group.default_purchaser not in buyers:
+            group.default_purchaser = None
+
+    def assignment(doc):
+        user = doc.purchaser or ""
+        return dict(purchaseCategory=doc.purchase_category or "", buyer=user,
+                    buyerName=buyers.get(user) or user)
     progress = allocations()
+    today = frappe.utils.today()
     plans = []
     lines = {}
     plan_rows = {}
@@ -56,6 +70,7 @@ def workspace():
         created = text(p.creation)[:19]
         plans.append(
             dict(
+                **assignment(p),
                 pending=json.loads(p.sy_import or "{}").get("pending", []),
                 no=p.name,
                 date=text(p.plan_date),
@@ -92,6 +107,14 @@ def workspace():
             dueISO=text(d.planned_date),
         )
         row.update(clean_row(d))
+        row.update(assignment(d))
+        deadline = (d.planned_date or d.expected_date) if d.order_state == "未下单" else d.expected_date
+        estimate = None
+        if d.price_entered and d.purchased_qty:
+            estimate = str((Decimal(str(d.unit_price or 0)) * Decimal(str(d.purchased_qty))).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP))
+        row.update(qtyUnit=d.purchase_unit or "", qtyValue=text(d.purchased_qty), estimated=estimate,
+                   deadline=text(deadline), dueDays=(deadline - date.fromisoformat(today)).days if deadline else None)
         row.update(ex.fields(d, meta))
         ct = contracts.get(d.contract, {})
         row.update(
@@ -136,6 +159,11 @@ def workspace():
             )
         rs.append(row)
     return dict(
+        procurementGroups=groups,
+        purchasers=buyers,
+        currentUser=frappe.session.user,
+        canConfigure=bool(frappe.has_permission(CATEGORY, "write")),
+        today=today,
         extensions=meta,
         plans=plans,
         rows=rs,

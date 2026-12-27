@@ -3,7 +3,7 @@
   var ui = {
     suppliers: [],
     state: void 0,
-    page: ["#ledger", "#history"].includes(location.hash) ? 2 : 1,
+    page: ["#ledger", "#history"].includes(location.hash) ? 2 : location.hash === "#plans" ? 1 : 0,
     q: "",
     filters: {},
     idx: 1,
@@ -21,128 +21,6 @@
     seq: 0,
     identity: ""
   };
-
-  // frontend/components/controls.js
-  var $ = (id) => document.getElementById(id);
-  var esc = (x) => String(x ?? "").replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
-  );
-  var attr = (x) => esc(JSON.stringify(x));
-  var icon = (i, s = 17) => '<svg class="i" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">' + icons[i] + "</svg>";
-  var btn = (t, a, i = "", cl = "", dis = false) => `<button type="button" class="${cl}" onclick="${a}" ${dis ? "disabled" : ""}>${i ? icon(i, 16) : ""}${t}</button>`;
-  var link = (t, a) => btn(t, a, "", "link");
-  var tag = (t, c = "") => `<span class="tag ${c}">${esc(t)}</span>`;
-  var opt = (arr, v = "") => arr.map((x) => `<option ${String(x) == String(v) ? "selected" : ""} value="${esc(x)}">${esc(x)}</option>`).join("");
-  var uniq = (a) => [...new Set(a.filter(Boolean))];
-  var pad = (v) => ("0" + v).slice(-2);
-  var day = (n = 0) => {
-    let d = /* @__PURE__ */ new Date();
-    d.setDate(d.getDate() + n);
-    return [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join("-");
-  };
-  var today = day();
-  var diff = (v) => Math.round((Date.parse(v) - Date.parse(today)) / 864e5);
-  var cats = ["管路接头", "油缸类", "泵类", "阀类", "其他"];
-  var cat = (n) => cats[/接头|三通|法兰|套筒|丝头/.test(n) ? 0 : /缸/.test(n) ? 1 : /泵/.test(n) ? 2 : /阀/.test(n) ? 3 : 4];
-  var stages = {
-    order: ["待确认", "未下单", "部分下单", "已下单", "已取消"],
-    arr: ["待确认", "未到货", "部分到货", "已到货"],
-    pay: ["待确认", "未付款", "部分付款", "已付款"],
-    bill: ["待确认", "未结", "部分已结", "已结"]
-  };
-  var labels = {
-    generatedDay: "台账生成日期",
-    importDay: "历史导入日期",
-    method: "归档方式",
-    basis: "归档依据",
-    prior: "归档前状态",
-    unknown: "待确认项",
-    cause: "待确认原因分类",
-    explain: "待确认原因",
-    phase: "台账状态",
-    source: "数据来源",
-    sheet: "来源表",
-    line: "原表行",
-    path: "原合同路径",
-    approver: "归档操作人",
-    approved: "归档时间",
-    ledger: "台账编号",
-    name: "品名",
-    spec: "规格／材质",
-    date: "计划日期",
-    code: "产品编码",
-    n: "序号",
-    qty: "需求数量",
-    due: "计划供货时间",
-    src: "出处",
-    no: "计划编号",
-    amount: "采购数量",
-    price: "单价",
-    vendor: "供应商",
-    eta: "预计供货时间",
-    contract: "合同号",
-    oa: "原表 0A",
-    order: "下单情况",
-    arr: "到货情况",
-    pay: "付款情况",
-    bill: "发票情况",
-    note: "计划备注",
-    memo: "补充说明",
-    file: "合同附件",
-    category: "物料类别",
-    ordered: "下单日期",
-    received: "到货登记日期",
-    batch: "下单批次"
-  };
-  function toast(t) {
-    clearTimeout(ui.timer);
-    $("toast").textContent = t;
-    $("toast").hidden = false;
-    ui.timer = setTimeout(() => $("toast").hidden = true, 3e3);
-  }
-  function modal(title, body, ok = "", fn = null, cl = "", extra = "") {
-    let d = $("dlg");
-    d.className = cl;
-    d.innerHTML = `<form><header class="between"><h2>${title}</h2>${btn("", "dlg.close()", "X", "bare")}</header><div class="body stack" style="display:block"><div class="stack">${body}</div></div><footer class="flex actions"><span class="error" id="error"></span>${extra}${btn(ok ? "取消" : "关闭", "dlg.close()")}${ok ? '<button class="blue" type="submit">' + ok + "</button>" : ""}</footer></form>`;
-    d.querySelector("form").onsubmit = async (e) => {
-      e.preventDefault();
-      if (!fn) return;
-      let b = e.submitter;
-      if (b) b.disabled = true;
-      try {
-        await fn(Object.fromEntries(new FormData(e.target)), e.target);
-      } catch (err) {
-        error(err.message);
-      } finally {
-        if (b) b.disabled = false;
-      }
-    };
-    if (!d.open) d.showModal();
-    d.querySelector(".body").scrollTop = 0;
-  }
-  function error(t) {
-    $("error").textContent = t;
-  }
-  function grid(head, rows, cl = "") {
-    return `<div class="sc ${cl}"><table><thead><tr>${head.map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>${rows.length ? "" : '<div class="empty">暂无符合条件的记录</div>'}</div>`;
-  }
-  function riskLabel(r) {
-    let d = diff(r.eta);
-    return risk(r) ? tag(d < 0 ? "逾期 " + -d + " 天" : d === 0 ? "今日到期" : d + " 天后到期", d < 0 ? "r" : "y") : "";
-  }
-  function status(s) {
-    return tag(
-      s || "待确认",
-      /^已(到货|付|下单|结)|^发票已结/.test(s) ? "g" : /部分/.test(s) ? "b" : /^未/.test(s) ? "y" : ""
-    );
-  }
-  function field(k, v = "", type = "text", extra = "", label = labels[k], required = false) {
-    return `<label class="field">${esc(label)}${required ? " *" : ""}<input name="${k}" type="${type}" value="${esc(v)}" ${extra} ${required ? "required" : ""}></label>`;
-  }
-  function selectF(k, arr, v, blank = false) {
-    return `<label class="field">${labels[k]}<select name="${k}">${blank ? '<option value="">保持原值</option>' : ""}${opt(arr, v)}</select></label>`;
-  }
 
   // frontend/assistant/weknora.js
   var login = document.querySelector("meta[name=sy-weknora]")?.content;
@@ -194,12 +72,14 @@
       if (current === serial) reset("登录已失效或无采购权限，请重新登录工作台。");
     }
   }
-  function hide() {
+  var onReturn;
+  function hide({ refresh: refresh2 = true } = {}) {
     mode = "";
     if (pane) pane.hidden = true;
     document.body.classList.remove("wk-page", "wk-dock");
     $("wk-menu")?.classList.remove("on");
     $("wk-launch")?.setAttribute("aria-expanded", "false");
+    if (refresh2) onReturn();
   }
   function show(next) {
     if ($("dlg")?.open) return;
@@ -257,10 +137,11 @@
       setInterval(check2, 3e4);
       document.addEventListener("visibilitychange", check2);
       window.addEventListener("pagehide", () => {
-        hide();
+        hide({ refresh: false });
         reset();
       });
     }
+    if (mode === "page" && next === "dock") onReturn();
     mode = next;
     pane.hidden = false;
     document.body.classList.toggle("wk-page", mode === "page");
@@ -270,7 +151,8 @@
     $("wk-mode").textContent = mode === "page" ? "侧栏模式" : "全屏模式";
     connect();
   }
-  function renderWeKnora() {
+  function renderWeKnora(refreshWorkspace) {
+    onReturn = refreshWorkspace;
     if (!login) return;
     const entry2 = document.createElement("button");
     entry2.id = "wk-menu";
@@ -318,6 +200,157 @@
     await closeAssistant();
   }
 
+  // frontend/dashboard/metrics.js
+  var inScope = (r, f) => ["purchaseCategory", "buyer"].every((k) => !f[k] || (f[k] === "*" ? !r[k] : f[k] === r[k]));
+  var active = (r) => !["已归档", "已取消"].includes(r.phase) && r.order !== "已取消";
+  var placed = (r) => ["部分下单", "已下单"].includes(r.order);
+  var waiting = (r) => active(r) && ["未下单", "部分下单"].includes(r.order);
+  var pending = (r) => active(r) && placed(r) && r.arr !== "已到货";
+  var dated = (r) => Number.isInteger(r.dueDays);
+  var risk = (r) => pending(r) && dated(r) && r.dueDays <= 3;
+  var over = (r) => risk(r) && r.dueDays < 0;
+  var soon = (r) => risk(r) && r.dueDays >= 0;
+  var noOrder = (r) => active(r) && r.order === "未下单" && r.arr !== "已到货" && dated(r);
+  var atRisk = (r) => risk(r) || rules["4–7 天到期"](r) || rules.超期未下单(r) || rules.临期待下单(r) || rules.交期待补(r);
+  var rules = {
+    待下单: waiting,
+    待到货: pending,
+    交付风险: risk,
+    已逾期: over,
+    即将到期: soon,
+    "4–7 天到期": (r) => pending(r) && dated(r) && r.dueDays >= 4 && r.dueDays <= 7,
+    超期未下单: (r) => noOrder(r) && r.dueDays < 0,
+    临期待下单: (r) => noOrder(r) && r.dueDays >= 0 && r.dueDays <= 7,
+    交期待补: (r) => active(r) && (placed(r) || r.order === "未下单") && r.arr !== "已到货" && !dated(r),
+    交付关注: atRisk,
+    已到货: (r) => active(r) && r.arr === "已到货",
+    待付款: (r) => active(r) && r.pay !== "已付款",
+    发票待结: (r) => active(r) && r.bill !== "已结",
+    到货待付款: (r) => rules.已到货(r) && rules.待付款(r),
+    到货发票待结: (r) => rules.已到货(r) && rules.发票待结(r),
+    缺少合同: (r) => active(r) && !r.contract,
+    供应商待补: (r) => active(r) && !r.vendor,
+    有效明细: active,
+    已下单明细: (r) => r.phase !== "已取消" && placed(r),
+    已完成: (r) => ["已归档", "待审核"].includes(r.phase) && r.order !== "已取消" && r.arr === "已到货" && r.pay === "已付款" && r.bill === "已结",
+    参与统计: (r) => r.phase !== "已取消" && r.order !== "已取消"
+  };
+  var supplierFilters = {
+    历史采购: "参与统计",
+    当前待交付: "待到货",
+    逾期未交付: "已逾期"
+  };
+  function rankSuppliers(rows, mode2) {
+    const include = rules[supplierFilters[mode2]];
+    const counts = /* @__PURE__ */ new Map();
+    for (const r of rows) {
+      if (!r.vendor || !include(r)) continue;
+      counts.set(r.vendor, (counts.get(r.vendor) || 0) + 1);
+    }
+    return Array.from(counts, ([name, count2]) => ({ name, count: count2 })).sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name, "zh-CN")
+    );
+  }
+  var offset = (iso, days) => new Date(Date.parse(iso) + days * 864e5).toISOString().slice(0, 10);
+  function period(today2, mode2, from, to) {
+    if (mode2 === "自定义") return { from, to };
+    if (mode2 === "本月") return { from: today2.slice(0, 8) + "01", to: today2 };
+    const weekday = (new Date(today2).getUTCDay() + 6) % 7;
+    return { from: offset(today2, mode2 === "本周" ? -weekday : 0), to: today2 };
+  }
+  var events = [
+    ["新增计划", "份", "ClipboardList", "createdDay"],
+    ["新增台账", "条", "BookOpenText", "generatedDay"],
+    ["下单登记", "条", "ShoppingCart", "ordered"],
+    ["到货登记", "条", "PackageCheck", "received"]
+  ];
+  function eventsFor(plans, rows, from, to) {
+    const within = (d) => d && d >= from && d <= to;
+    return events.map(([, , , key], i) => (i === 0 ? plans : rows).filter((r) => within(r[key])).length);
+  }
+  function timeline(plans, rows, end, n) {
+    const monthly = n === 12;
+    const [y, m] = end.split("-").map(Number);
+    const buckets = /* @__PURE__ */ new Map();
+    for (let i = n - 1; i >= 0; i--) {
+      const from = monthly ? new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 10) : offset(end, -i);
+      const to = monthly && i ? new Date(Date.UTC(y, m - i, 0)).toISOString().slice(0, 10) : monthly ? end : from;
+      buckets.set(from.slice(0, monthly ? 7 : 10), { from, to, values: events.map(() => 0) });
+    }
+    events.forEach(([, , , key], i) => {
+      for (const record of i === 0 ? plans : rows) {
+        const day3 = record[key];
+        if (!day3 || day3 > end) continue;
+        const bucket = buckets.get(day3.slice(0, monthly ? 7 : 10));
+        if (bucket) bucket.values[i]++;
+      }
+    });
+    return [...buckets.values()];
+  }
+  function summary(state2, filters, range) {
+    const plans = state2.plans.filter((p) => inScope(p, filters)), rows = state2.rows.filter((r) => inScope(r, filters));
+    const count2 = eventsFor(plans, rows, range.from, range.to);
+    const pendingLines = plans.reduce((n, p) => n + p.lines.filter((l) => l.progress !== "已生成").length, 0);
+    const groups2 = /* @__PURE__ */ new Map();
+    const groupFor = (r) => {
+      const key = JSON.stringify([r.purchaseCategory, r.buyer]);
+      if (!groups2.has(key))
+        groups2.set(key, {
+          group: r.purchaseCategory,
+          buyer: r.buyer,
+          person: r.buyerName,
+          lines: 0,
+          total: 0,
+          ordered: 0,
+          pending: 0,
+          risks: 0,
+          done: 0,
+          split: [0, 0, 0, 0],
+          quantities: /* @__PURE__ */ new Map()
+        });
+      return groups2.get(key);
+    };
+    for (const p of plans) groupFor(p).lines += p.lines.length;
+    const warnings = [];
+    let priced = 0, missing = 0, cents = 0n;
+    for (const r of rows) {
+      if (!rules.参与统计(r)) continue;
+      const g = groupFor(r);
+      g.total++;
+      if (placed(r)) g.ordered++;
+      if (pending(r)) g.pending++;
+      if (atRisk(r)) {
+        warnings.push(r);
+        g.risks++;
+      }
+      if (rules.已完成(r)) g.done++;
+      if (active(r)) g.split[waiting(r) ? 0 : pending(r) ? 1 : r.phase === "待审核" ? 3 : 2]++;
+      if (r.qtyValue && Number(r.qtyValue) > 0) {
+        const unit = r.qtyUnit || "（无单位）";
+        g.quantities.set(unit, (g.quantities.get(unit) || 0) + Number(r.qtyValue));
+      }
+      if (!placed(r)) continue;
+      if (r.ordered && r.ordered >= range.from && r.ordered <= range.to) {
+        if (r.estimated == null || r.order === "部分下单") missing++;
+        else {
+          priced++;
+          cents += BigInt(r.estimated.replace(".", ""));
+        }
+      }
+    }
+    return {
+      plans,
+      rows,
+      count: count2,
+      pendingLines,
+      groups: [...groups2.values()].sort((a, b) => b.risks - a.risks || b.total - a.total),
+      warnings: warnings.sort((a, b) => (a.dueDays ?? Infinity) - (b.dueDays ?? Infinity)),
+      priced,
+      missing,
+      cents
+    };
+  }
+
   // frontend/export/spreadsheet.js
   function exportPlanLines() {
     const results = asLines(planMatches());
@@ -339,7 +372,7 @@
   var utf = new TextEncoder();
   var dec = new TextDecoder();
   function pack(parts) {
-    let files = [], dirs = [], offset = 0, size = 0;
+    let files = [], dirs = [], offset2 = 0, size = 0;
     const u16 = (n) => [n & 255, n >>> 8 & 255], u32 = (n) => [...u16(n), ...u16(n >>> 16)];
     for (let [path, str] of Object.entries(parts)) {
       let data = utf.encode(str), name = utf.encode(path), crc = -1;
@@ -364,11 +397,11 @@
         ...u16(name.length),
         0,
         0
-      ], start2 = new Uint8Array([80, 75, 3, 4, ...h, ...name]), end = new Uint8Array([80, 75, 1, 2, 20, 0, ...h, ...Array(10).fill(0), ...u32(offset), ...name]);
+      ], start2 = new Uint8Array([80, 75, 3, 4, ...h, ...name]), end = new Uint8Array([80, 75, 1, 2, 20, 0, ...h, ...Array(10).fill(0), ...u32(offset2), ...name]);
       files.push(start2, data);
       dirs.push(end);
       size += end.length;
-      offset += start2.length + data.length;
+      offset2 += start2.length + data.length;
     }
     return new Blob(
       [
@@ -386,7 +419,7 @@
           ...u16(dirs.length),
           ...u16(dirs.length),
           ...u32(size),
-          ...u32(offset),
+          ...u32(offset2),
           0,
           0
         ])
@@ -465,10 +498,14 @@
     }
     return json.message;
   }
-  async function sync() {
-    ui.state = await rpc("workspace");
+  async function sync({ background = false } = {}) {
+    const previous = ui.state;
+    const next = await rpc("workspace");
+    if (background && (previous !== ui.state || $("dlg").open)) return false;
+    ui.state = next;
     ui.suppliers = ui.state.suppliers;
     ui.state.rows.forEach(describePending);
+    return true;
   }
   async function refresh() {
     try {
@@ -719,9 +756,13 @@
     "ledger",
     "phase",
     "name",
+    "spec",
+    "code",
     "vendor",
     "no",
     "generatedDay",
+    "purchaseCategory",
+    "buyerName",
     "amount",
     "eta",
     "order",
@@ -732,8 +773,6 @@
     "price",
     "date",
     "n",
-    "spec",
-    "code",
     "qty",
     "due",
     "src",
@@ -764,9 +803,10 @@
   var cell = (x) => `<td title="${esc(x)}">${esc(x || "—")}</td>`;
   var check = (r) => `<td><input type="checkbox" aria-label="选择明细" ${r.phase === "已归档" ? "disabled" : ""} ${ui.selected.has(r.id) ? "checked" : ""} onchange="tick('${r.id}',this.checked)"></td>`;
   function drawList() {
-    const pl = ui.page === 1, lines = pl && ui.byLine, groups = pl ? planMatches() : [];
-    let a = pl ? lines ? asLines(groups) : groups.map((g) => g.p) : filtered();
-    dateSummary(groups, a);
+    if (ui.page === 0) return render();
+    const pl = ui.page === 1, lines = pl && ui.byLine, groups2 = pl ? planMatches() : [];
+    let a = pl ? lines ? asLines(groups2) : groups2.map((g) => g.p) : filtered();
+    dateSummary(groups2, a);
     let size = pl && !lines ? 12 : 20, pages = Math.max(1, Math.ceil(a.length / size));
     ui.idx = Math.min(ui.idx, pages);
     ui.slice = a.slice((ui.idx - 1) * size, ui.idx * size);
@@ -781,10 +821,12 @@
       "计划日期",
       "导入日期",
       "出处",
+      "采购类别",
+      "采购负责人",
       "计划备注",
       "生成进度",
       "操作"
-    ] : pl ? ["计划编号", "计划日期", "导入日期", "出处", "物料明细", "台账生成进度", "原始文件", "操作"] : [
+    ] : pl ? ["计划编号", "计划日期", "导入日期", "出处", "采购类别", "采购负责人", "物料明细", "台账生成进度", "原始文件", "操作"] : [
       '<input id="all" aria-label="勾选本页" type="checkbox" onchange="tickAll(this.checked)">',
       ...columns.map((k) => labels[k]),
       ...extensions().filter((f) => f.column).map((f) => esc(f.label)),
@@ -793,15 +835,17 @@
     let rows = ui.slice.map((r) => {
       if (lines) {
         const no = attr(r.no);
-        return "<tr><td>" + link(esc(r.no), "detail(" + no + ")") + "</td>" + [r.n, r.name, r.spec, r.qty, r.due, r.code, r.date].map(cell).join("") + stampCell(r, true) + cell(r.src) + cell(r.note) + "<td>" + tag(r.progress, r.progress === "已生成" ? "g" : "y") + "</td><td>" + link("查看计划", "detail(" + no + ")") + "</td></tr>";
+        return "<tr><td>" + link(esc(r.no), "detail(" + no + ")") + "</td>" + [r.n, r.name, r.spec, r.qty, r.due, r.code, r.date].map(cell).join("") + stampCell(r, true) + cell(r.src) + cell(r.purchaseCategory || "未分类") + cell(r.buyerName || "待分配") + cell(r.note) + "<td>" + tag(r.progress, r.progress === "已生成" ? "g" : "y") + "</td><td>" + link("查看计划", "detail(" + no + ")") + "</td></tr>";
       }
       if (pl) {
         let n = count(r), t = r.lines.length, no = attr(r.no), c = pstate(r);
-        return `<tr><td>${btn(esc(r.no), "detail(" + no + ")", "", "link planlink")}${r.warning ? "<br>" + tag(r.pending?.length ? "暂存 " + r.pending.length + " 行" : "编号待核对", "y") : ""}</td>${cell(r.date)}${stampCell(r, true)}${cell(r.src)}<td>${t} 条${groups.find((g) => g.p === r).matches.length < t ? "<small>匹配 " + groups.find((g) => g.p === r).matches.length + " 条</small>" : ""}</td><td><div class="flex">${tag(c, c === "已生成" ? "g" : n ? "b" : "y")}<small>${n} / ${t}</small></div><div class="progress"><div style="width:${100 * n / t}%"></div></div></td><td>${r.file ? btn("查看原件 · " + r.sheetNames.length + " 张", "preview(" + no + ")", "FileSpreadsheet", "link") : "手动创建"}</td><td>${link("查看明细", "detail(" + no + ")")}　${n === t ? link("查看台账", "go(2,{no:" + no + "})") : link("生成台账", "generate(" + no + ")")}</td></tr>`;
+        return `<tr><td>${btn(esc(r.no), "detail(" + no + ")", "", "link planlink")}${r.warning ? "<br>" + tag(r.pending?.length ? "暂存 " + r.pending.length + " 行" : "编号待核对", "y") : ""}</td>${cell(r.date)}${stampCell(r, true)}${cell(r.src)}${cell(r.purchaseCategory || "未分类")}${cell(r.buyerName || "待分配")}<td>${t} 条${groups2.find((g) => g.p === r).matches.length < t ? "<small>匹配 " + groups2.find((g) => g.p === r).matches.length + " 条</small>" : ""}</td><td><div class="flex">${tag(c, c === "已生成" ? "g" : n ? "b" : "y")}<small>${n} / ${t}</small></div><div class="progress"><div style="width:${100 * n / t}%"></div></div></td><td>${r.file ? btn("查看原件 · " + r.sheetNames.length + " 张", "preview(" + no + ")", "FileSpreadsheet", "link") : "手动创建"}</td><td>${link("查看明细", "detail(" + no + ")")}　${n === t ? link("查看台账", "go(2,{no:" + no + "})") : link("生成台账", "generate(" + no + ")")}</td></tr>`;
       }
       let ac = "edit('" + r.id + "')";
       return '<tr id="tr' + r.id + '">' + check(r) + columns.map((k) => {
         let v = r[k], quick2 = "quick('" + r.id + "','" + k + "')";
+        if (k === "purchaseCategory") return cell(v || "未分类");
+        if (k === "buyerName") return cell(v || "待分配");
         if (k === "generatedDay") return stampCell(r, false);
         if (k === "ledger") return "<td>" + btn(v, ac, "", "link serial") + "</td>";
         if (k === "phase")
@@ -809,7 +853,7 @@
         if (k === "no")
           return "<td>" + (v ? link(esc(v), "detail(" + attr(v) + ")") + "<small>第 " + esc(r.planRow ?? r.n) + " 行</small>" : "—") + "</td>";
         if (k === "name")
-          return `<td title="${esc(r.spec)}">${link(esc(v), ac)}<small>${esc(r.spec || r.code || "未填规格")}</small></td>`;
+          return `<td>${link(esc(v), ac)}</td>`;
         if (k === "vendor" && !v && r.sheet === "杂项") v = "杂项";
         if (k === "amount" && !v && r.raw && r.raw[4]) v = "原表 " + r.raw[4];
         if (k === "price" && !v && r.raw && !/^\d+(\.\d+)?$/.test(r.raw[8]) && r.raw[8])
@@ -946,10 +990,10 @@
     const h = plans.map((p, i) => {
       const ls = p.lines.filter((l) => !linked(p.no, l.n) && (!ids || ids.has(l.sourceLine)));
       if (!ls.length) return "";
-      return '<details class="sa-plan" ' + (plans.length === 1 || ids || i === 0 ? "open" : "") + '><summary><label><input type="checkbox" class="sa-all"> ' + esc(p.no) + "　" + esc(p.date) + "　" + ls.length + " 条待处理</label></summary>" + warning(p) + grid(
-        ["选择", "序号", "品名", "规格 / 图号", "需求", "剩余", "进度"],
+      return '<details class="sa-plan" ' + (plans.length === 1 || ids || i === 0 ? "open" : "") + '><summary><label><input type="checkbox" class="sa-all"> ' + esc(p.no) + "　" + esc(p.date) + "　" + assignmentText(p) + "　" + ls.length + " 条待处理</label></summary>" + warning(p) + grid(
+        ["选择", "序号", "品名", "规格 / 材质", "需求", "剩余", "进度"],
         ls.map(
-          (l) => '<tr><td><input type="checkbox" name="sa-line" value="' + esc(l.sourceLine) + '" ' + ((opts.nos || ids) && (!opts.numbers || opts.numbers.includes(String(l.n))) ? "checked" : "") + "></td>" + [l.n, l.name, l.spec || l.drawing || l.code, l.qty, l.remaining + l.unit, l.progress].map(cell).join("") + "</tr>"
+          (l) => '<tr><td><input type="checkbox" name="sa-line" value="' + esc(l.sourceLine) + '" ' + ((opts.nos || ids) && (!opts.numbers || opts.numbers.includes(String(l.n))) ? "checked" : "") + "></td>" + [l.n, l.name, l.spec ?? "", l.qty, l.remaining + l.unit, l.progress].map(cell).join("") + "</tr>"
         )
       ) + "</details>";
     }).join("");
@@ -1010,7 +1054,7 @@
           no_code: "品名和规格一致，编码不全",
           no_spec: "品名和编码一致，规格不全"
         }[x.kind] || "参考") + "</button>"
-      ).join("") || "<small>暂无历史匹配，请人工选择。</small>") + "</div>" + extForm({}, false, true) + '<div class="sa-parts">' + vendor(v, l.remaining) + '</div><div class="actions"><button type="button" class="sa-split">拆分采购</button><span class="sa-balance"></span></div><div class="sa-diff" hidden><input type="text" placeholder="数量差异原因" class="sa-reason" maxlength="100"> <label><input type="checkbox" class="sa-close"> 余量无需采购</label> <label><input type="checkbox" class="sa-over"> 确认超量采购</label></div></div></section>';
+      ).join("") || "<small>暂无历史匹配，请人工选择。</small>") + "</div>" + extForm({}, false, true) + '<div class="sa-parts"><div class="sa-parts-head"><button type="button" class="sa-reset">重置</button></div>' + vendor(v, l.remaining) + '</div><div class="actions"><button type="button" class="sa-split">拆分采购</button><span class="sa-balance"></span></div><div class="sa-diff" hidden><input type="text" placeholder="数量差异原因" class="sa-reason" maxlength="100"> <label><input type="checkbox" class="sa-close"> 余量无需采购</label> <label><input type="checkbox" class="sa-over"> 确认超量采购</label></div></div></section>';
     }).join("") + '<label><input id="sa-add" type="checkbox"> 已核对并同意新增名录外供应商（如有）</label>';
     modal(
       "选择供应商与分配数量",
@@ -1158,6 +1202,11 @@
         calc();
         updateCount();
       };
+      one("reset").onclick = () => {
+        c.querySelectorAll(".sa-v").forEach((input) => input.value = "");
+        delete c.dataset.adopted;
+        updateCount();
+      };
       calc();
     });
     updateCount();
@@ -1267,7 +1316,8 @@
             buttons.forEach((b) => b.disabled = false);
           }
         };
-      }
+      },
+      { assignmentFields, bindAssignment, assignmentText }
     );
     $("dlg").addEventListener("close", dispose, { once: true });
   }
@@ -1282,7 +1332,7 @@
       const evidence2 = "表头 " + (r.no || "缺编号") + "　" + (r.date || "缺日期") + "　/　文件名 " + (r.fileno || "无编号") + "　" + (r.fileday || "无日期");
       modal(
         "核对计划 · " + r.lines.length + " 条可导入，" + r.pending.length + " 条待处理",
-        (previous ? '<div class="notice warn">核对超时，已重新读取原件并保留填写的信息，请再次确认。</div>' : "") + pick + '<p class="small">共 ' + r.sheets.length + " 张工作表，仅提取选中的一张。" + esc(evidence2) + '</p><div class="grid">' + field("no", previous?.no ?? (r.no || r.fileno), "text", "", "计划编号", true) + field("date", previous?.date ?? (r.date || r.fileday), "date", "", "计划日期", true) + field("src", previous?.src ?? r.src, "text", "", "出处", true) + '</div><label class="notice ' + (r.warning ? "warn" : "") + '"><input name="confirmed" type="checkbox" ' + (r.warning ? "required" : "") + "> 已核对编号及日期差异（如调整表头信息须勾选）</label>" + (r.pending.length ? '<div class="notice warn">以下原行随计划暂存，不参与生成</div>' + escRows(
+        (previous ? '<div class="notice warn">核对超时，已重新读取原件并保留填写的信息，请再次确认。</div>' : "") + pick + '<p class="small">共 ' + r.sheets.length + " 张工作表，仅提取选中的一张。" + esc(evidence2) + '</p><div class="grid">' + field("no", previous?.no ?? (r.no || r.fileno), "text", "", "计划编号", true) + field("date", previous?.date ?? (r.date || r.fileday), "date", "", "计划日期", true) + field("src", previous?.src ?? r.src, "text", "", "出处", true) + assignmentFields(previous) + '</div><label class="notice ' + (r.warning ? "warn" : "") + '"><input name="confirmed" type="checkbox" ' + (r.warning ? "required" : "") + "> 已核对编号及日期差异（如调整表头信息须勾选）</label>" + (r.pending.length ? '<div class="notice warn">以下原行随计划暂存，不参与生成</div>' + escRows(
           ["原表行", "原因", "内容"],
           r.pending.map((x) => [x.row, x.reason, x.values.join(" ")])
         ) : "") + "<b>" + flags + " 条需关注</b>" + escRows(
@@ -1301,6 +1351,8 @@
             no: d.no,
             date: d.date,
             src: d.src,
+            purchaseCategory: d.purchaseCategory,
+            buyer: d.buyer,
             confirmed: !!d.confirmed
           }).catch((e) => recover(e, form));
           if (!v || !form.isConnected || !$("dlg").open) return;
@@ -1313,7 +1365,7 @@
           }
           modal(
             "确认导入 " + esc(d.no),
-            (v.warnings || []).map((w) => '<div class="notice warn">' + esc(w) + "</div>").join("") + "<p>" + esc(d.date) + "　" + esc(d.src) + "　" + v.count + " 条需求，另有 " + r.pending.length + " 条暂存。</p><p>导入后仍需单独确认生成台账。</p>",
+            (v.warnings || []).map((w) => '<div class="notice warn">' + esc(w) + "</div>").join("") + "<p>" + esc(d.date) + "　" + esc(d.src) + "　" + assignmentText(d) + "　" + v.count + " 条需求，另有 " + r.pending.length + " 条暂存。</p><p>导入后仍需单独确认生成台账。</p>",
             v.warnings?.length ? "确认按独立需求导入" : "确认导入",
             async (_, owner) => {
               const res = await confirmOnce(v.ticket).catch((e) => recover(e, owner));
@@ -1329,6 +1381,7 @@
         },
         "wide"
       );
+      bindAssignment($("dlg"), previous || {}, true);
     }
     $("sy-sheet").onchange = (e) => {
       if (e.target.value) inspect(file, e.target.value).catch((x) => error(x.message));
@@ -1386,7 +1439,7 @@
       "计划明细 · " + esc(no),
       (p.pending?.length ? '<details class="notice warn"><summary>暂存待处理 ' + p.pending.length + " 行</summary>" + p.pending.map(
         (x, i) => "<p>原表第 " + esc(x.row) + " 行 " + esc(x.reason) + "　" + esc(x.values.join(" ")) + "　" + link("补正并加入计划", "resolvePlan(" + attr(no) + "," + i + ")") + "</p>"
-      ).join("") + "</details>" : "") + `<div class="between actions"><div>${p.date}　${esc(p.src)}　${p.importDay ? "导入时间" : "手动创建时间"} ${esc(p.createdAt || "未记录")}　共 ${p.lines.length} 条　已生成 ${count(p)} 条</div>${p.file ? btn("查看原件 · " + p.sheetNames.length + " 张", "preview(" + attr(no) + ")", "FileSpreadsheet") + " " + btn("下载原件", "downloadPlan(" + attr(no) + ")", "Download") : ""}</div>` + warning(p) + linesGrid(p) + `<small>已生成台账的计划明细保留原始记录，交期与实际采购数量可在台账中调整。</small>`,
+      ).join("") + "</details>" : "") + `<div class="between actions"><div>${p.date}　${esc(p.src)}　${p.importDay ? "导入时间" : "手动创建时间"} ${esc(p.createdAt || "未记录")}　共 ${p.lines.length} 条　已生成 ${count(p)} 条</div>${p.file ? btn("查看原件 · " + p.sheetNames.length + " 张", "preview(" + attr(no) + ")", "FileSpreadsheet") + " " + btn("下载原件", "downloadPlan(" + attr(no) + ")", "Download") : ""}</div>` + planOwner(p) + warning(p) + linesGrid(p) + `<small>已生成台账的计划明细保留原始记录，交期与实际采购数量可在台账中调整。</small>`,
       "",
       null,
       "wide",
@@ -1422,12 +1475,14 @@
   function newPlan() {
     modal(
       "手动新增采购计划",
-      `<div class="grid">${field("no", "", "text", "", "计划编号", true) + field("date", today, "date", "", "计划日期", true) + field("src", "液压")}</div><div class="between"><h3>物料明细</h3>${btn("添加一行", "addLine()", "Plus")}</div><div class="stack" id="lines"></div>`,
+      `<div class="grid">${field("no", "", "text", "", "计划编号", true) + field("date", today, "date", "", "计划日期", true) + field("src", "液压") + assignmentFields()}</div><div class="between"><h3>物料明细</h3>${btn("添加一行", "addLine()", "Plus")}</div><div class="stack" id="lines"></div>`,
       "保存计划",
       (d, f) => {
         let p = {
           no: d.no.trim(),
           src: d.src,
+          purchaseCategory: d.purchaseCategory,
+          buyer: d.buyer,
           date: d.date,
           lines: [...$("lines").children].map((el, i) => ({
             n: i + 1,
@@ -1438,6 +1493,7 @@
         return insertPlan(p);
       }
     );
+    bindAssignment($("dlg"), {}, true);
     addLine();
   }
   function addLine() {
@@ -1453,6 +1509,8 @@
       no: p.no,
       date: p.date,
       src: p.src,
+      purchaseCategory: p.purchaseCategory,
+      buyer: p.buyer,
       ...file ? { filename: file.name, filedata: await to64(file) } : { lines: p.lines }
     });
     go(1);
@@ -1479,8 +1537,8 @@
     const m = t.match(/(?:^|\D)(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})(?!\d)/);
     if (!m) return "";
     const iso = m[1] + "-" + pad(m[2]) + "-" + pad(m[3]);
-    const day2 = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-    return day2.toISOString().slice(0, 10) === iso ? iso : "";
+    const day3 = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return day3.toISOString().slice(0, 10) === iso ? iso : "";
   }
   function sheetRows(doc, strings, title) {
     let rows = [], last = 1;
@@ -1765,6 +1823,8 @@
     due: "计划供货时间",
     code: "产品编码",
     src: "出处",
+    purchaseCategory: "采购类别",
+    buyerName: "采购负责人",
     note: "计划备注",
     progress: "生成进度"
   };
@@ -1778,27 +1838,27 @@
     importDay: "历史导入日期"
   };
   var dateKey = () => ui.dates.key || (ui.page === 1 ? "importDay" : "generatedDay");
-  function localDay(offset = 0) {
+  function localDay(offset2 = 0) {
     const [y, m, d] = new Intl.DateTimeFormat("sv-SE", {
       timeZone: "Asia/Shanghai",
       year: "numeric",
       month: "2-digit",
       day: "2-digit"
     }).format(/* @__PURE__ */ new Date()).split("-").map(Number);
-    return new Date(Date.UTC(y, m - 1, d + offset)).toISOString().slice(0, 10);
+    return new Date(Date.UTC(y, m - 1, d + offset2)).toISOString().slice(0, 10);
   }
   function ledgerFilters(a) {
     const more = ["order", "arr", "pay", "bill", "no", "src"];
-    const n = more.filter((k) => ui.filters[k]).length + extensions().filter((f) => ui.filters[extKey(f)]).length;
+    const n = ["category", "buyer", ...more].filter((k) => ui.filters[k]).length + extensions().filter((f) => ui.filters[extKey(f)]).length;
     return '<div class="tools sy-ledger-filter">' + searchBox("搜索台账").replace(
       'type="search"',
       'type="search" title="搜索台账号、计划编号、供应商、品名或合同"'
-    ) + supplierFilter(a) + filter("category", "全部类别", cats) + filter("type", "全部进度", Object.keys(rules)) + dateTools() + btn(
+    ) + supplierFilter(a) + groupFilters(ui.filters, false, "purchaseCategory") + filter("type", "全部进度", Object.keys(rules2)) + dateTools() + btn(
       (ui.expanded ? "收起筛选" : "更多筛选") + (n ? " · " + n : ""),
       "expanded=!expanded;render()",
       "SlidersHorizontal",
       "sy-more"
-    ) + link("重置", "go(page)") + "</div>" + (ui.expanded ? '<div class="tools sy-optional">' + more.map((k) => filter(k, "全部" + labels[k], !stages[k] ? uniq(a.map((r) => r[k])) : stages[k])).join("") + extFilters() + "</div>" : "");
+    ) + link("重置", "go(page)") + "</div>" + (ui.expanded ? '<div class="tools sy-optional">' + groupFilters(ui.filters, false, "buyer") + filter("category", "全部物料类别", cats) + more.map((k) => filter(k, "全部" + labels[k], !stages[k] ? uniq(a.map((r) => r[k])) : stages[k])).join("") + extFilters() + "</div>" : "");
   }
   function dateTools() {
     return '<div class="tools sy-dates"><div class="sy-range">' + icon("CalendarDays", 17) + '<select id="sy-datekind" aria-label="日期类型" onchange="dates.key=this.value;refine()">' + Object.entries(dateChoices()).map(
@@ -1838,9 +1898,9 @@
   }
   var lineProgress = (line) => line.progress || "未生成";
   function planMatches() {
-    const s = ui.q.trim().toLowerCase(), type = ui.filters.type, byDue = dateKey() === "due", progressMatches = (state) => type === "未全部生成" ? state !== "已生成" : state === type, result = [];
+    const s = ui.q.trim().toLowerCase(), type = ui.filters.type, byDue = dateKey() === "due", progressMatches = (state2) => type === "未全部生成" ? state2 !== "已生成" : state2 === type, result = [];
     for (const p of ui.state.plans) {
-      if (!byDue && !inDates(p)) continue;
+      if (!inScope(p, ui.filters) || !byDue && !inDates(p)) continue;
       if (type && !ui.byLine && !progressMatches(pstate(p))) continue;
       const groupHit = match(p, s);
       const matches = p.lines.filter(
@@ -1850,13 +1910,16 @@
     }
     return result;
   }
-  function asLines(groups) {
-    return groups.flatMap(
+  function asLines(groups2) {
+    return groups2.flatMap(
       ({ p, matches }) => matches.map((l) => ({
         ...l,
         no: p.no,
         date: p.date,
         src: p.src,
+        purchaseCategory: p.purchaseCategory,
+        buyer: p.buyer,
+        buyerName: p.buyerName,
         createdAt: p.createdAt,
         importDay: p.importDay,
         createdDay: p.createdDay,
@@ -1865,23 +1928,23 @@
     );
   }
   function ledgerMatches(r, s) {
-    return inDates(r) && match(r, s) && Object.entries(ui.filters).every(
-      ([k, v]) => !v || (k === "type" ? rules[v](r) : (k === "vendor" ? r.vendor || r.sheet : r[k]) === v)
+    return inDates(r) && inScope(r, ui.filters) && match(r, s) && Object.entries(ui.filters).every(
+      ([k, v]) => !v || ["purchaseCategory", "buyer"].includes(k) || (k === "type" ? rules2[v](r) : (k === "vendor" ? r.vendor || r.sheet : r[k]) === v)
     );
   }
   function filtered() {
     if (ui.page === 1) {
-      const groups = planMatches();
-      return ui.byLine ? asLines(groups) : groups.map((g) => g.p);
+      const groups2 = planMatches();
+      return ui.byLine ? asLines(groups2) : groups2.map((g) => g.p);
     }
     const s = ui.q.trim().toLowerCase();
     return ui.state.rows.filter((r) => (!ui.section || r.phase === phaseList[ui.section]) && ledgerMatches(r, s));
   }
   function stampCell(r, pl) {
-    const time = r.createdAt || "", day2 = pl ? r.importDay : r.generatedDay;
-    const note = day2 ? time.slice(11, 19) : pl ? "手动创建" : "历史导入";
-    const tip = day2 ? (pl ? "导入时间" : "台账生成时间") + " " + time : pl ? "手动创建于 " + time : "原台账生成日期未知，导入系统时间 " + time;
-    return '<td title="' + esc(tip) + '" class="sy-stamp">' + esc(day2 || "—") + "<small>" + esc(day2 ? note : note + " " + (r.createdDay || "")) + "</small></td>";
+    const time = r.createdAt || "", day3 = pl ? r.importDay : r.generatedDay;
+    const note = day3 ? time.slice(11, 19) : pl ? "手动创建" : "历史导入";
+    const tip = day3 ? (pl ? "导入时间" : "台账生成时间") + " " + time : pl ? "手动创建于 " + time : "原台账生成日期未知，导入系统时间 " + time;
+    return '<td title="' + esc(tip) + '" class="sy-stamp">' + esc(day3 || "—") + "<small>" + esc(day3 ? note : note + " " + (r.createdDay || "")) + "</small></td>";
   }
   function traceInfo(r) {
     const cells = traceKeys.filter((k) => r[k] !== "" && r[k] != null).map(
@@ -1889,11 +1952,11 @@
     ).join("");
     return '<div class="sy-clock">' + esc(r.importDay ? "历史台账导入时间　" : "台账生成时间　") + esc(r.createdAt || "未记录") + (r.importDay ? "<small>　原始生成时间未知</small>" : "") + '</div><details class="item sy-trace"><summary>来源、归档与待确认信息</summary><div class="grid">' + cells + "</div></details>";
   }
-  function dateSummary(groups, rows) {
+  function dateSummary(groups2, rows) {
     const el = $("sy-datecount");
     el.classList.toggle("sy-range-error", !!badRange());
-    el.textContent = badRange() ? "开始日期不能晚于结束日期" : ui.page === 1 ? groups.length + " 份计划 · " + groups.reduce((n, t2) => n + t2.matches.length, 0) + " 条明细" : rows.length + " 条台账";
-    if (ui.page === 1 && !ui.byLine && !badRange() && groups.length)
+    el.textContent = badRange() ? "开始日期不能晚于结束日期" : ui.page === 1 ? groups2.length + " 份计划 · " + groups2.reduce((n, t2) => n + t2.matches.length, 0) + " 条明细" : rows.length + " 条台账";
+    if (ui.page === 1 && !ui.byLine && !badRange() && groups2.length)
       el.innerHTML += "　" + link("查看匹配明细", "planView(true)");
     if (ui.page === 2) {
       const s = ui.q.trim().toLowerCase(), nums = phaseList.map(() => 0);
@@ -1962,7 +2025,7 @@
     }
     modal(
       isNew ? "新增台账记录" : "编辑台账 · " + r.ledger,
-      info + `<h3>采购执行</h3><div class="grid">${["amount", "price", "eta"].map((k) => ff(k, r[k], !!r.raw)).join("")}${isNew ? "" : selectF("category", cats, r.category)}${field("oa", r.oa, "text", "", "原表 0A")}</div><h3>进度状态</h3><div class="grid">${Object.keys(
+      info + `<h3>采购执行</h3><div class="grid">${assignmentFields(r)}${["amount", "price", "eta"].map((k) => ff(k, r[k], !!r.raw)).join("")}${isNew ? "" : selectF("category", cats, r.category)}${field("oa", r.oa, "text", "", "原表 0A")}</div><h3>进度状态</h3><div class="grid">${Object.keys(
         stages
       ).map((k) => ff(k, r[k])).join(
         ""
@@ -1972,6 +2035,7 @@
       "drawer",
       extras
     );
+    bindAssignment($("dlg"), { ...r }, isNew);
     if (!isNew) {
       let form = $("dlg").querySelector("form");
       if (r.sourceLine && form.elements.amount) {
@@ -1998,7 +2062,7 @@
     let same = uniq(rows.map((r) => r.vendor)), bus = rows.map((r) => r.name).slice(0, 4).join("、");
     modal(
       (ct ? "批量关联合同" : "批量修改台账") + " · " + rows.length + " 条",
-      '<div class="notice">' + esc(bus) + (rows.length > 4 ? " 等" : "") + '</div><div class="grid">' + (ct ? contractFields({ vendor: same.length === 1 ? same[0] : "" }, true) : Object.keys(stages).map((k) => ff(k, "", true)).join("") + ff("eta", "", true) + vendorField("", true)) + "</div><small>" + (ct ? "将替换所选行原合同。一个合同只需上传一次附件，已有附件不能直接覆盖。" : "仅修改明确填写的字段，其他值保持不变。") + "</small>",
+      '<div class="notice">' + esc(bus) + (rows.length > 4 ? " 等" : "") + '</div><div class="grid">' + (ct ? contractFields({ vendor: same.length === 1 ? same[0] : "" }, true) : Object.keys(stages).map((k) => ff(k, "", true)).join("") + ff("eta", "", true) + vendorField("", true) + assignmentFields({}, true)) + "</div><small>" + (ct ? "将替换所选行原合同。一个合同只需上传一次附件，已有附件不能直接覆盖。" : "仅修改明确填写的字段，其他值保持不变。") + "</small>",
       ct ? "确认关联" : "确认修改",
       (d) => {
         if (ct && !d.contract.trim()) return error("请填写合同号");
@@ -2007,6 +2071,7 @@
         return applyChanges(rows, data);
       }
     );
+    if (!ct) bindAssignment();
   }
   async function applyChanges(rows, values, isNew = false) {
     let file = $("attach")?.files[0];
@@ -2039,9 +2104,329 @@
     toast(ids.length ? "成功保存 " + ids.length + " 条台账" : "没有字段变动");
   }
 
-  // frontend/workspace/navigation.js
-  function plot() {
+  // frontend/dashboard/home.js
+  var state = {
+    purchaseCategory: "",
+    buyer: "",
+    period: "今天",
+    from: "",
+    to: "",
+    trend: "7 天",
+    risk: "交付关注",
+    rank: "历史采购"
+  };
+  var colors = ["#2463ec", "#29a2bd", "#e99027", "#199871"];
+  var fmt = (n) => n.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
+  var cell2 = (text) => `<td title="${esc(text)}">${esc(text || "—")}</td>`;
+  var day = (iso) => iso.slice(5).replace("-", "/");
+  var empty = (text) => `<div class="home-empty">${esc(text)}</div>`;
+  var marker = (i, label) => `<span><i style="--mark:${colors[i]}"></i>${label}</span>`;
+  var help = () => modal(
+    "看板统计口径",
+    `<p><b>期间新增</b><br>新增计划按录入日统计，导入和手动创建的计划每份计一次。台账按生成日统计，排除历史导入。下单和到货按台账当前登记日期逐条计数，部分下单计一次。拆分的台账分别计数。</p>
+  <p><b>当前待办和交付</b><br>截至数据刷新时，覆盖所有日期，排除已归档和已取消台账。部分下单可能同时需要下单和跟催到货。已下单看预计供货日，未下单优先看计划供货日。供货日早于今天算超期。</p>
+  <p><b>类别执行</b><br>需求按计划归属统计，台账按自身分工统计，排除取消记录。彩条仅含进行中、待确认和待审核的台账，一条只归入一段。到货、付款和发票均完成才计入已完成，历史强制归档不直接算完成。</p>
+  <p><b>供应商排行</b><br>按当前采购类别和负责人筛选，覆盖全部日期。按台账条数展示前 6 家，排除已取消和未填供应商的记录。<br>历史采购包含历史导入和已归档台账，下单情况为待确认或未下单也计入。<br>当前待交付统计未归档、已下单或部分下单且尚未到齐的台账。<br>逾期未交付仅统计当前待交付中预计供货日早于今天的台账。</p>
+  <p><b>下单金额估算</b><br>按台账单价乘采购数量估算，每条四舍五入到分，缺价、缺数量或部分下单不计金额。</p>`
+  );
+  function dashboard(root) {
+    const today2 = ui.state.today;
+    const filters = { purchaseCategory: state.purchaseCategory, buyer: state.buyer };
+    const range = period(today2, state.period, state.from, state.to);
+    const data = summary(ui.state, filters, range);
+    const actions = [];
+    const action = (fn) => `data-act="${actions.push(fn) - 1}"`;
+    const draw = () => dashboard(root);
+    const button = (label, fn, cls = "link", extra = "") => `<button type="button" class="${cls}" ${action(fn)} ${extra}>${label}</button>`;
+    const tabs = (key, choices2) => `<div class="tabs">${choices2.map(
+      (v) => button(
+        v,
+        () => {
+          if (v === "自定义" && !state.from) {
+            state.from = offset(today2, -6);
+            state.to = today2;
+          }
+          state[key] = v;
+          draw();
+        },
+        state[key] === v ? "on" : "",
+        `aria-pressed="${v === state[key]}"`
+      )
+    ).join("")}</div>`;
+    const ledger = (type, other = {}, options2 = {}) => go(2, { ...filters, type, ...other }, options2);
+    const plans = (other = {}, options2 = {}) => go(1, { ...filters, ...other }, options2);
+    const jump = (index, span = range) => {
+      const dates = { key: events[index][3], from: span.from, to: span.to };
+      if (index === 0) plans({}, { dates });
+      else ledger("", {}, { dates });
+    };
+    const mine = state.buyer === ui.state.currentUser;
+    function header() {
+      const config = ui.state.canConfigure ? `<a href="/desk/sy-purchase-category" target="_blank" rel="noopener">${icon(
+        "Settings2",
+        15
+      )}分工设置</a>` : "";
+      return `<div class="home-title"><h1>概览</h1>
+      <div class="tabs">${["部门采购", "我的采购"].map(
+        (label, i) => button(
+          label,
+          () => {
+            state.buyer = i ? ui.state.currentUser : "";
+            draw();
+          },
+          mine === !!i ? "on" : "",
+          `aria-pressed="${mine === !!i}"`
+        )
+      ).join("")}</div>
+      ${groupFilters(filters, true)}
+      <div class="home-actions">${config}${button(icon("CircleHelp", 15) + "统计口径", help, "bare")}
+      ${button(icon("Upload", 15) + "导入计划", uploadPlan, "blue")}</div></div>`;
+    }
+    function kpis() {
+      const imported = data.plans.filter(
+        (p) => p.importDay && p.importDay >= range.from && p.importDay <= range.to
+      ).length;
+      const glyphs = ["#2864e8", "#268297", "#bc6811", "#0c8666"];
+      const notes = [
+        `导入 ${imported} 份 · 手动 ${data.count[0] - imported} 份`,
+        "不含历史导入",
+        "含部分下单",
+        "按到货登记日统计"
+      ];
+      const pick = state.period === "自定义" ? `<span class="home-custom"><input type="date" data-day="from" aria-label="统计开始日" value="${range.from}">至<input type="date" data-day="to" aria-label="统计结束日" value="${range.to}"></span>` : "";
+      return `<section class="panel home-events">
+      <div class="home-head"><h2>采购动态</h2><small>${range.from}${range.to === range.from ? "" : " 至 " + range.to}</small>
+      <div class="right">${tabs("period", ["今天", "本周", "本月", "自定义"])}</div>${pick}</div>
+      <div class="home-kpis">${events.map(
+        ([label, unit, glyph], i) => button(
+          `<span class="home-label">${icon(glyph, 16)}${label}</span><span><strong>${fmt(
+            data.count[i]
+          )}</strong> ${unit}</span><small>${notes[i]}</small>`,
+          () => jump(i),
+          "home-kpi",
+          `style="--tint:${glyphs[i]}"`
+        )
+      ).join("")}</div>
+    </section>`;
+    }
+    const len = parseInt(state.trend, 10), buckets = timeline(data.plans, data.rows, range.to, len);
+    function chart() {
+      const peak = Math.max(...buckets.flatMap((b) => b.values));
+      const tick2 = Math.max(1, Math.ceil(peak / 4)), max = 4 * tick2;
+      const grid2 = Array.from(
+        { length: 5 },
+        (_, i) => `<div style="bottom:${i * 25}%"><span>${fmt(i * tick2)}</span></div>`
+      ).join("");
+      const band = buckets.map((b, idx) => {
+        const caption = len === 12 ? b.from.slice(2, 7).replace("-", "/") : day(b.from);
+        const titles = b.values.map((n, i) => events[i][0] + " " + n + " " + events[i][1]);
+        const bars = b.values.map(
+          (v, i) => button(
+            `<span style="height:${100 * v / max}%;--bar:${colors[i]}"></span>`,
+            () => jump(i, b),
+            "home-bar",
+            `aria-label="${caption} ${titles[i]}"`
+          )
+        ).join("");
+        return `<div class="home-band" data-idx="${idx}">${bars}<small>${caption}</small></div>`;
+      }).join("");
+      return `<section class="panel home-trend"><div class="home-head"><h2>采购趋势</h2><small>截至 ${day(
+        range.to
+      )}</small>
+      <div class="right">${tabs("trend", ["7 天", "30 天", "12 个月"])}</div></div>
+      <div class="home-legend">${events.map(([label], i) => marker(i, label)).join("")}</div>
+      ${peak ? `<div class="home-graph" data-size="${len}"><div class="home-grid">${grid2}</div>${band}<div class="home-tip" hidden></div></div>` : empty("这段时间没有新增计划、台账或进度登记")}</section>`;
+    }
+    function tasks() {
+      const queue = [
+        ["待生成台账", data.pendingLines, () => plans({ type: "未全部生成" }, { byLine: true }), "FilePlus2"],
+        ["待下单", "待下单", null, "ShoppingCart"],
+        ["待到货", "待到货", null, "Truck"],
+        ["已到货待付款", "到货待付款", null, "FileText"],
+        ["已到货发票待结", "到货发票待结", null, "NotebookTabs"],
+        [
+          "待审核归档",
+          data.rows.filter((r) => r.phase === "待审核").length,
+          () => ledger("", {}, { section: 3 }),
+          "ClipboardCheck"
+        ]
+      ];
+      return `<section class="panel home-tasks"><div class="home-head"><h2>当前待办</h2><small>全部日期</small>
+      ${button("查看台账" + icon("ChevronRight", 14), () => ledger(""), "link right")}</div>
+      <div class="home-queue">${queue.map(([label, type, action2, glyph]) => {
+        const n = action2 ? type : data.rows.filter(rules[type]).length;
+        return button(
+          `${icon(glyph, 16)}${label}<b>${fmt(n)}</b>${icon("ChevronRight", 14)}`,
+          action2 || (() => ledger(type)),
+          n ? "has-items" : ""
+        );
+      }).join("")}</div></section>`;
+    }
+    function watch() {
+      const items = [
+        ["交付关注", "全部"],
+        ["已逾期", "逾期未到"],
+        ["即将到期", "3 天内应到"],
+        ["4–7 天到期", "4–7 天应到"],
+        ["超期未下单", "超期未下单"],
+        ["临期待下单", "7 天内待下单"],
+        ["交期待补", "缺交期"]
+      ];
+      const tabs2 = items.map(([key, label]) => {
+        const n = data.warnings.filter(rules[key]).length;
+        return button(
+          `${label}<b>${n}</b>`,
+          () => {
+            state.risk = key;
+            draw();
+          },
+          key === state.risk ? "selected" : "",
+          `aria-pressed="${key === state.risk}"`
+        );
+      }).join("");
+      const rows = data.warnings.filter(rules[state.risk]);
+      const body = rows.slice(0, 6).map((r) => {
+        const d = r.dueDays, pre = r.order === "未下单";
+        const hint = d == null ? "待补交期" : d < 0 ? (pre ? "超计划 " : "逾期 ") + -d + " 天" : d === 0 ? "今日到期" : d + " 天后到期";
+        return `<tr><td>${tag(hint, d != null && d < 0 ? "r" : "y")}</td><td>${esc(r.order)}<small>${esc(
+          pre ? "待跟进" : r.arr
+        )}</small></td>
+        <td>${button(esc(r.ledger), () => edit(r.id))}${r.no ? "<small>" + button(esc(r.no), () => detail(r.no)) + "</small>" : ""}</td>
+        <td>${esc(r.name)}<small title="${esc(r.spec)}">${esc(r.spec || r.code || "—")}</small></td>
+        ${cell2(r.vendor || "待补充")}${cell2(r.amount)}
+        <td>${esc(r.deadline || "—")}<small>${pre && r.dueISO ? "计划供货" : "预计供货"}</small></td>
+        ${cell2(r.buyerName || "待分配")}<td>${button("处理", () => edit(r.id))}</td></tr>`;
+      }).join("");
+      return `<section class="panel home-watch"><div class="home-head"><h2>交付风险与提醒</h2><small>全部日期</small>
+      ${button("查看全部" + icon("ChevronRight", 14), () => ledger(state.risk), "link right")}</div>
+      <div class="home-watch-tabs">${tabs2}</div>
+      ${body ? `<div class="sc"><table><thead><tr>${[
+        "紧急程度",
+        "进度",
+        "台账 / 计划",
+        "品名 / 规格",
+        "供应商",
+        "数量",
+        "供货日期",
+        "负责人",
+        "操作"
+      ].map((t) => "<th>" + t + "</th>").join("")}</tr></thead><tbody>${body}</tbody></table></div>` : empty("当前范围没有这类交付提醒")}</section>`;
+    }
+    function breakdown() {
+      const rows = data.groups.map((g) => {
+        const pick = { purchaseCategory: g.group || "*", buyer: g.buyer || "*" };
+        const sum = g.split.reduce((a, b) => a + b, 0);
+        const titles = ["待下单", "待到货", "其他跟进", "待审核"];
+        const bar = g.split.map((n, i) => n ? `<i style="background:${colors[i]};width:${100 * n / sum}%"></i>` : "").join("");
+        const qty = [...g.quantities.entries()].map(([u, v]) => fmt(v) + esc(u)).join("、");
+        const metric = (value, type) => button(fmt(value), () => ledger(type, pick));
+        return `<tr><td>${button(esc(g.group || "未分类"), () => ledger("参与统计", pick))}</td>${cell2(
+          g.person || "待分配"
+        )}
+        <td>${button(fmt(g.lines), () => plans(pick, { byLine: true }))}</td>
+        <td>${metric(g.total, "参与统计")}</td><td>${qty || "—"}</td>
+        <td>${metric(g.ordered, "已下单明细")}</td><td>${metric(g.pending, "待到货")}</td><td>${metric(
+          g.risks,
+          "交付关注"
+        )}</td><td>${metric(g.done, "已完成")}</td>
+        <td>${sum ? `<div class="home-stack" title="${titles.map((t, i) => t + " " + g.split[i]).join(" · ")}">${bar}</div>` : "—"}</td></tr>`;
+      }).join("");
+      return `<section class="panel"><div class="home-head"><h2>采购类别及执行情况</h2><small>全部日期 · 按分工统计</small>
+      <div class="home-legend right">${["待下单", "待到货", "其他跟进", "待审核"].map((v, i) => marker(i, v)).join("")}</div></div>
+      ${rows ? `<div class="sc"><table><thead><tr>${[
+        "采购类别",
+        "负责人",
+        "需求行",
+        "台账",
+        "采购数量",
+        "已下单",
+        "待到货",
+        "交付关注",
+        "已完成",
+        "当前任务分布"
+      ].map((t) => "<th>" + t + "</th>").join("")}</tr></thead><tbody>${rows}</tbody></table></div>` : empty("没有符合当前分工的计划或台账")}</section>`;
+    }
+    function suppliers() {
+      const list = rankSuppliers(data.rows, state.rank);
+      const scope = {
+        历史采购: "全部日期 · 含已归档",
+        当前待交付: "已下单或部分下单 · 未到齐",
+        逾期未交付: "已过预计供货日 · 未到齐"
+      }[state.rank];
+      const rows = list.slice(0, 6).map(
+        (v, i) => button(
+          `<span>${String(i + 1).padStart(2, "0")}</span><strong>${esc(
+            v.name
+          )}</strong><span><i style="width:${v.count * 100 / list[0].count}%"></i></span><b>${fmt(v.count)} 条</b>`,
+          () => ledger(supplierFilters[state.rank], { vendor: v.name }),
+          "home-rank"
+        )
+      ).join("");
+      const yuan = (data.cents / 100n).toLocaleString("zh-CN") + "." + String(data.cents % 100n).padStart(2, "0");
+      const missing = ["供应商待补", "缺少合同"].map(
+        (type) => button(
+          `${type}　${data.rows.filter(rules[type]).length} 条${icon("ChevronRight", 14)}`,
+          () => ledger(type),
+          "bare"
+        )
+      ).join("");
+      return `<div class="home-pair"><section class="panel home-suppliers"><div class="home-head"><h2>供应商排行</h2><small>${scope}</small><div class="right">${tabs(
+        "rank",
+        Object.keys(supplierFilters)
+      )}</div></div>
+      ${rows ? '<div class="home-ranks">' + rows + "</div>" : empty("暂无符合条件的供应商")}</section>
+      <section class="panel home-cost"><div class="home-head"><h2>下单金额估算</h2><small>${range.from === range.to ? range.from : range.from + " 至 " + range.to}</small></div>
+      <strong>${data.priced ? "¥ " + yuan : "—"}</strong><small>${data.priced} 条已计价，${data.missing} 条缺价、缺数量或仅部分下单</small>
+      <div>${missing}</div></section></div>`;
+    }
+    const host = document.createElement("div");
+    host.className = "sy-home";
+    host.innerHTML = header() + kpis() + '<div class="home-pair">' + chart() + tasks() + "</div>" + watch() + breakdown() + suppliers();
+    root.replaceChildren(host);
+    host.onclick = (e) => {
+      const target = e.target.closest("[data-act]");
+      if (target) actions[Number(target.dataset.act)]();
+    };
+    host.onchange = (e) => {
+      const { scope, day: day3 } = e.target.dataset;
+      if (scope) state[scope] = e.target.value;
+      else if (day3) {
+        const test = { ...range, [day3]: e.target.value };
+        if (!test.from || !test.to || test.from > test.to) {
+          e.target.value = range[day3];
+          return toast("请填写完整日期，结束日不能早于开始日");
+        }
+        state[day3] = e.target.value;
+      } else return;
+      draw();
+    };
+    const graph = host.querySelector(".home-graph");
+    if (graph) {
+      const tip = graph.querySelector(".home-tip");
+      const update = (e) => {
+        const band = e.target.closest(".home-band");
+        if (!band) {
+          tip.hidden = true;
+          return;
+        }
+        const b = buckets[Number(band.dataset.idx)];
+        tip.innerHTML = "<b>" + b.from + (b.from !== b.to ? " 至 " + b.to : "") + "</b>" + b.values.map((n, i) => `<div>${marker(i, events[i][0])}<b>${fmt(n)} ${events[i][1]}</b></div>`).join("");
+        tip.hidden = false;
+        const x = band.offsetLeft + band.offsetWidth / 2;
+        tip.style.left = Math.max(
+          0,
+          Math.min(
+            graph.clientWidth - tip.offsetWidth,
+            x > graph.clientWidth / 2 ? x - tip.offsetWidth - 12 : x + 12
+          )
+        ) + "px";
+      };
+      graph.onpointerover = graph.onfocusin = update;
+      graph.onpointerleave = graph.onfocusout = () => tip.hidden = true;
+    }
   }
+
+  // frontend/workspace/navigation.js
   var uid = () => Math.random().toString(36).slice(2, 11);
   function entry(p, l) {
     return {
@@ -2063,7 +2448,7 @@
       logs: []
     };
   }
-  var menu = ["", "采购计划管理", "采购台账管理"];
+  var menu = ["概览", "采购计划管理", "采购台账管理"];
   var mi = ["LayoutDashboard", "ClipboardList", "BookOpenText", "Bot"];
   var get = (id) => ui.state.rows.find((r) => r.id === id);
   var plan = (no) => ui.state.plans.find((p) => p.no === no);
@@ -2071,55 +2456,45 @@
   var count = (p) => p.lines.filter((l) => linked(p.no, l.n)).length;
   function collapse() {
     document.body.classList.toggle("slim");
-    setTimeout(plot, 30);
   }
-  function go(p, f = {}) {
+  function go(p, f = {}, options2 = {}) {
     if ($("dlg").open) $("dlg").close();
     ui.page = p;
-    ui.section = 0;
-    ui.byLine = false;
-    ui.dates = { key: "", from: "", to: "" };
-    history.replaceState(null, "", p === 1 ? "#plans" : "#ledger");
+    ui.section = options2.section || 0;
+    ui.byLine = !!options2.byLine;
+    ui.dates = options2.dates || { key: "", from: "", to: "" };
+    history.replaceState(null, "", ["#home", "#plans", "#ledger"][p]);
     ui.filters = f;
     ui.q = "";
     ui.idx = 1;
     ui.selected.clear();
-    ui.expanded = !!(f.no || f.vendor || f.pay || f.bill || f.arr);
+    ui.expanded = !!(f.buyer || f.category || f.no || f.vendor || f.pay || f.bill || f.arr);
     if (innerWidth <= 1060) document.body.classList.remove("slim");
     render();
     scrollTo(0, 0);
   }
+  async function refreshAfterAssistant() {
+    try {
+      if (await sync({ background: true })) render();
+    } catch (e) {
+      toast("未能更新采购数据，请点击“刷新数据”重试。");
+    }
+  }
   function render() {
-    $("side").innerHTML = `<div class="brand"><svg width="36" height="36" viewBox="0 0 40 40"><path d="M11 3h27l-6 9H14l-3 4H2z" fill="#82ccff"/><path d="M2 16h28l7 8H9z" fill="#4787ff"/><path d="M37 24l-9 13H1l6-9h18l3-4" fill="#3372ff"/></svg><span>森远采购</span></div><span class="group">工作空间</span><nav>${menu.map((t, i) => !i ? "" : `<button class="${ui.page === i ? "on" : ""}" title="${t}" onclick="go(${i})">${icon(mi[i], 19)}<span>${t}</span>${i === 3 ? "<em>待开放</em>" : ""}</button>`).join("")}</nav><svg class="sky" viewBox="0 0 210 160" fill="none" stroke="#46658d" stroke-width=".8"><path d="M-3 66l52-30 46 26 25-14 97 56M-6 84l55-31 42 24 29-17 94 53M49 53v55M120 60v36M0 136l49-28 62 35M-2 156l67-39M16 161l61-35M6 102l30-18v12L6 114zM6 105l30-18M15 97v11m10-17v11M56 67l27 15v19L56 86zM65 72v19m9-14v19M56 76l27 15M-10 70l59-34v-8L0 55M120 48v-7l93 54M152 60V20l15 8v41M152 20l8-4 15 8v49m-8-45 8-4M183 79V37l14 7v43M183 37l7-4 14 7v52m-7-48 7-4" opacity=".62"/><path fill="#1b3457" d="M91 100l37-21 47 26-36 22zM91 100v24l48 27v-24zM139 127l36-22v24l-36 22z"/><path d="M99 106v20m8-16v20m8-15v20m8-15v19m8-14v19m14-15 24-14v14l-24 14zM104 93l47 27m-35-34 47 27M56 151l36-21m71 18 48-28"/></svg><div class="foot">${btn("<span>退出登录</span>", "logout()", "ArrowLeft")}</div>`;
-    $("bar").innerHTML = `<div class="flex">${btn("", "collapse()", "PanelLeft", "bare")}<span class="sep hide"></span><b>${menu[ui.page]}</b></div><div class="flex"><span id="statusSave"></span><span class="flex muted date">${icon("CalendarDays", 15)} ${today.replace("-", "年").replace("-", "月")}日　星期${"日一二三四五六"[(/* @__PURE__ */ new Date()).getDay()]}</span><span class="sep hide"></span>${btn("刷新数据", "refresh()", "RefreshCw", "bare")}<span class="sep"></span><span class="avatar">${esc(ui.state.user.slice(0, 1))}</span><b class="hide">${esc(ui.state.user)}</b></div>`;
-    renderWeKnora();
+    const today2 = ui.state.today;
+    $("side").innerHTML = `<div class="brand"><svg width="36" height="36" viewBox="0 0 40 40"><path d="M11 3h27l-6 9H14l-3 4H2z" fill="#82ccff"/><path d="M2 16h28l7 8H9z" fill="#4787ff"/><path d="M37 24l-9 13H1l6-9h18l3-4" fill="#3372ff"/></svg><span>森远采购</span></div><span class="group">工作空间</span><nav>${menu.map((t, i) => `<button class="${ui.page === i ? "on" : ""}" title="${t}" onclick="go(${i})">${icon(mi[i], 19)}<span>${t}</span>${i === 3 ? "<em>待开放</em>" : ""}</button>`).join("")}</nav><svg class="sky" viewBox="0 0 210 160" fill="none" stroke="#46658d" stroke-width=".8"><path d="M-3 66l52-30 46 26 25-14 97 56M-6 84l55-31 42 24 29-17 94 53M49 53v55M120 60v36M0 136l49-28 62 35M-2 156l67-39M16 161l61-35M6 102l30-18v12L6 114zM6 105l30-18M15 97v11m10-17v11M56 67l27 15v19L56 86zM65 72v19m9-14v19M56 76l27 15M-10 70l59-34v-8L0 55M120 48v-7l93 54M152 60V20l15 8v41M152 20l8-4 15 8v49m-8-45 8-4M183 79V37l14 7v43M183 37l7-4 14 7v52m-7-48 7-4" opacity=".62"/><path fill="#1b3457" d="M91 100l37-21 47 26-36 22zM91 100v24l48 27v-24zM139 127l36-22v24l-36 22z"/><path d="M99 106v20m8-16v20m8-15v20m8-15v19m8-14v19m14-15 24-14v14l-24 14zM104 93l47 27m-35-34 47 27M56 151l36-21m71 18 48-28"/></svg><div class="foot">${btn("<span>退出登录</span>", "logout()", "ArrowLeft")}</div>`;
+    $("bar").innerHTML = `<div class="flex">${btn('<span class="sy-sr-only">展开或收起导航</span>', "collapse()", "PanelLeft", "bare")}<span class="sep hide"></span><b>${menu[ui.page]}</b></div><div class="flex"><span id="statusSave"></span><span class="flex muted date">${icon("CalendarDays", 15)} ${today2.replace("-", "年").replace("-", "月")}日　星期${"日一二三四五六"[new Date(today2).getUTCDay()]}</span><span class="sep hide"></span>${btn("刷新数据", "refresh()", "RefreshCw", "bare")}<span class="sep"></span><span class="avatar">${esc(ui.state.user.slice(0, 1))}</span><b class="hide">${esc(ui.state.user)}</b></div>`;
+    renderWeKnora(refreshAfterAssistant);
+    if (ui.page === 0) return dashboard($("view"));
     $("view").innerHTML = listPage();
     drawList();
   }
-  var active = (r) => r.phase !== "已归档" && r.order !== "已取消";
-  var placed = (r) => ["部分下单", "已下单"].includes(r.order);
-  var waiting = (r) => active(r) && ["未下单", "部分下单"].includes(r.order);
-  var pending = (r) => active(r) && (placed(r) || !!r.sheet) && r.arr !== "已到货";
-  var risk = (r) => pending(r) && diff(r.eta) <= 3;
-  var over = (r) => risk(r) && diff(r.eta) < 0;
-  var soon = (r) => risk(r) && !over(r);
-  var fresh = (r) => placed(r) && r.ordered === today;
-  var rules = {
-    今日下单: fresh,
-    待下单: waiting,
-    待到货: pending,
-    交付风险: risk,
-    已逾期: over,
-    即将到期: soon,
-    已到货: (r) => active(r) && r.arr === "已到货",
-    待付款: (r) => active(r) && r.pay !== "已付款",
-    发票待结: (r) => active(r) && r.bill !== "已结",
-    有效明细: active
-  };
+  var fresh = (r) => placed(r) && r.ordered === ui.state.today;
+  var rules2 = { 今日下单: fresh, ...rules };
   function listPage() {
     let pl = ui.page === 1, a = ui.state.rows;
     return `<div class="title"><div class="flex"><h1>${pl ? "采购计划" : "采购台账"}</h1>${pl ? tag(ui.state.plans.length + " 份", "b") : ""}</div><div class="actions">${pl ? btn("导出明细", "exportPlanLines()", "Download") + btn("手动新增", "newPlan()", "Plus") + btn("导入计划", "upload()", "Upload", "blue") : btn("导出表格", "exportRows()", "Download") + (btn("新增记录", "edit()", "Plus") + btn("根据计划生成台账", "generate()", "FilePlus2", "blue"))}</div></div>
-<section class="panel${pl ? "" : " sy-ledger-panel"}">${pl ? '<div class="tools">' + planViews() + searchBox("搜索计划编号、品名或产品编码") + filter("type", "全部进度", ["未生成", "部分生成", "已生成", "未全部生成"]) + link("重置", "go(page)") + "</div>" + dateTools() : phaseTabs() + ledgerFilters(a)}
+<section class="panel${pl ? "" : " sy-ledger-panel"}">${pl ? '<div class="tools">' + planViews() + groupFilters(ui.filters) + searchBox("搜索计划编号、品名或产品编码") + filter("type", "全部进度", ["未生成", "部分生成", "已生成", "未全部生成"]) + link("重置", "go(page)") + "</div>" + dateTools() : phaseTabs() + ledgerFilters(a)}
 ${pl ? "" : `<div class="tools sy-bulk"><span class="small" id="selected"></span>${btn("批量修改", "batch()", "SquarePen")}${btn("关联合同", "batch(true)", "Paperclip")}<button type="button" id="bulk-all" hidden onclick="toggleFilteredReview()"></button><button type="button" class="blue" id="bulk-review" disabled onclick="archiveSelected()">批量审核归档</button><span id="sy-datecount" role="status"></span></div>`}
 ${!pl && ui.section === 2 ? '<div id="pending-hint" class="notice"></div>' : ""}<div id="list"></div></section>`;
   }
@@ -2160,9 +2535,235 @@ ${!pl && ui.section === 2 ? '<div id="pending-hint" class="notice"></div>' : ""}
     }
   }
 
+  // frontend/components/controls.js
+  var $ = (id) => document.getElementById(id);
+  var esc = (x) => String(x ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
+  var attr = (x) => esc(JSON.stringify(x));
+  var icon = (i, s = 17) => '<svg class="i" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">' + icons[i] + "</svg>";
+  var btn = (t, a, i = "", cl = "", dis = false) => `<button type="button" class="${cl}" onclick="${a}" ${dis ? "disabled" : ""}>${i ? icon(i, 16) : ""}${t}</button>`;
+  var link = (t, a) => btn(t, a, "", "link");
+  var tag = (t, c = "") => `<span class="tag ${c}">${esc(t)}</span>`;
+  var opt = (arr, v = "") => arr.map((x) => `<option ${String(x) == String(v) ? "selected" : ""} value="${esc(x)}">${esc(x)}</option>`).join("");
+  var uniq = (a) => [...new Set(a.filter(Boolean))];
+  var pad = (v) => ("0" + v).slice(-2);
+  var day2 = (n = 0) => {
+    let d = /* @__PURE__ */ new Date();
+    d.setDate(d.getDate() + n);
+    return [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join("-");
+  };
+  var today = day2();
+  var cats = ["管路接头", "油缸类", "泵类", "阀类", "其他"];
+  var cat = (n) => cats[/接头|三通|法兰|套筒|丝头/.test(n) ? 0 : /缸/.test(n) ? 1 : /泵/.test(n) ? 2 : /阀/.test(n) ? 3 : 4];
+  var stages = {
+    order: ["待确认", "未下单", "部分下单", "已下单", "已取消"],
+    arr: ["待确认", "未到货", "部分到货", "已到货"],
+    pay: ["待确认", "未付款", "部分付款", "已付款"],
+    bill: ["待确认", "未结", "部分已结", "已结"]
+  };
+  var labels = {
+    generatedDay: "台账生成日期",
+    importDay: "历史导入日期",
+    method: "归档方式",
+    basis: "归档依据",
+    prior: "归档前状态",
+    unknown: "待确认项",
+    cause: "待确认原因分类",
+    explain: "待确认原因",
+    phase: "台账状态",
+    source: "数据来源",
+    sheet: "来源表",
+    line: "原表行",
+    path: "原合同路径",
+    approver: "归档操作人",
+    approved: "归档时间",
+    ledger: "台账编号",
+    name: "品名",
+    spec: "规格／材质",
+    date: "计划日期",
+    code: "产品编码",
+    n: "序号",
+    qty: "需求数量",
+    due: "计划供货时间",
+    src: "出处",
+    no: "计划编号",
+    amount: "采购数量",
+    price: "单价",
+    vendor: "供应商",
+    eta: "预计供货时间",
+    contract: "合同号",
+    oa: "原表 0A",
+    order: "下单情况",
+    arr: "到货情况",
+    pay: "付款情况",
+    bill: "发票情况",
+    note: "计划备注",
+    memo: "补充说明",
+    file: "合同附件",
+    category: "物料类别",
+    purchaseCategory: "采购类别",
+    buyerName: "采购负责人",
+    ordered: "下单日期",
+    received: "到货登记日期",
+    batch: "下单批次"
+  };
+  function toast(t) {
+    clearTimeout(ui.timer);
+    $("toast").textContent = t;
+    $("toast").hidden = false;
+    ui.timer = setTimeout(() => $("toast").hidden = true, 3e3);
+  }
+  function modal(title, body, ok = "", fn = null, cl = "", extra = "") {
+    let d = $("dlg");
+    d.className = cl;
+    d.innerHTML = `<form><header class="between"><h2>${title}</h2>${btn("", "dlg.close()", "X", "bare")}</header><div class="body stack" style="display:block"><div class="stack">${body}</div></div><footer class="flex actions"><span class="error" id="error"></span>${extra}${btn(ok ? "取消" : "关闭", "dlg.close()")}${ok ? '<button class="blue" type="submit">' + ok + "</button>" : ""}</footer></form>`;
+    d.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      if (!fn) return;
+      let b = e.submitter;
+      if (b) b.disabled = true;
+      try {
+        await fn(Object.fromEntries(new FormData(e.target)), e.target);
+      } catch (err) {
+        error(err.message);
+      } finally {
+        if (b) b.disabled = false;
+      }
+    };
+    if (!d.open) d.showModal();
+    d.querySelector(".body").scrollTop = 0;
+  }
+  function error(t) {
+    $("error").textContent = t;
+  }
+  function grid(head, rows, cl = "") {
+    return `<div class="sc ${cl}"><table><thead><tr>${head.map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>${rows.length ? "" : '<div class="empty">暂无符合条件的记录</div>'}</div>`;
+  }
+  function riskLabel(r) {
+    let d = r.dueDays;
+    return risk(r) ? tag(d < 0 ? "逾期 " + -d + " 天" : d === 0 ? "今日到期" : d + " 天后到期", d < 0 ? "r" : "y") : "";
+  }
+  function status(s) {
+    return tag(
+      s || "待确认",
+      /^已(到货|付|下单|结)|^发票已结/.test(s) ? "g" : /部分/.test(s) ? "b" : /^未/.test(s) ? "y" : ""
+    );
+  }
+  function field(k, v = "", type = "text", extra = "", label = labels[k], required = false) {
+    return `<label class="field">${esc(label)}${required ? " *" : ""}<input name="${k}" type="${type}" value="${esc(v)}" ${extra} ${required ? "required" : ""}></label>`;
+  }
+  function selectF(k, arr, v, blank = false) {
+    return `<label class="field">${labels[k]}<select name="${k}">${blank ? '<option value="">保持原值</option>' : ""}${opt(arr, v)}</select></label>`;
+  }
+
+  // frontend/forms/assignment.js
+  var groups = () => ui.state.procurementGroups;
+  var userList = () => Object.entries(ui.state.purchasers);
+  var options = (pairs, selected) => pairs.map(
+    ([id, name]) => `<option value="${esc(id)}" ${id === selected ? "selected" : ""}>${esc(name)}</option>`
+  ).join("");
+  function groupFilters(filters, dashboard2 = false, only = "") {
+    const cats2 = new Set(groups().map((r) => r.name)), buyers = new Map(userList());
+    for (const item of [...ui.state.plans, ...ui.state.rows]) {
+      if (item.purchaseCategory) cats2.add(item.purchaseCategory);
+      if (item.buyer) buyers.set(item.buyer, item.buyerName);
+    }
+    function select(k, label, empty2, entries) {
+      if (only && only !== k) return "";
+      const bind = dashboard2 ? `data-scope="${k}"` : `onchange="filters.${k}=this.value;refine()"`;
+      return `<select aria-label="${label}" class="sy-assignee-filter" ${bind}>${options(
+        [["", label], ["*", empty2], ...entries],
+        filters[k]
+      )}</select>`;
+    }
+    return select(
+      "purchaseCategory",
+      "全部采购类别",
+      "未分类",
+      [...cats2].map((c) => [c, c])
+    ) + select("buyer", "全部负责人", "待分配", [...buyers]);
+  }
+  function assignmentFields(row = {}, multi = false) {
+    const group = row.purchaseCategory || "", buyer = row.buyer || "";
+    const cats2 = groups().map((c) => [c.name, c.name]), users = userList();
+    if (group && !cats2.some((c) => c[0] === group)) cats2.push([group, group + "（停用）"]);
+    if (buyer && !users.some((c) => c[0] === buyer)) users.push([buyer, (row.buyerName || buyer) + "（停用）"]);
+    return `<label class="field">采购类别<select name="purchaseCategory">${options(
+      [["", multi ? "保持原值" : "未分类"], ...cats2],
+      group
+    )}</select></label>
+    <label class="field">采购负责人<select name="buyer">${options(
+      [["", multi ? "保持原值" : "待分配"], ...users],
+      buyer
+    )}</select></label>`;
+  }
+  function bindAssignment(root = $("dlg"), row = {}, auto = false) {
+    const field2 = (k) => root.querySelector('[name="' + k + '"]');
+    const group = field2("purchaseCategory"), buyer = field2("buyer");
+    const src = field2("src") || root.querySelector('[data-k="src"]');
+    const no = field2("no") || root.querySelector('[data-k="no"]');
+    function remember() {
+      row.purchaseCategory = group.value;
+      row.buyer = buyer.value;
+    }
+    function choose() {
+      buyer.value = groups().find((c) => c.name === group.value)?.default_purchaser || "";
+      remember();
+    }
+    let manual = !auto || Object.hasOwn(row, "purchaseCategory");
+    group.onchange = () => {
+      manual = true;
+      choose();
+    };
+    buyer.onchange = () => {
+      manual = true;
+      remember();
+    };
+    function suggest() {
+      if (manual) return;
+      const source = src?.value.trim(), prefix = no?.value.trim().toUpperCase().match(/^([A-Z0-9]+)-/)?.[1];
+      const matched = groups().filter(
+        (c) => source && [c.source_label, c.name].includes(source) || prefix && prefix === c.plan_prefix
+      );
+      group.value = matched.length === 1 ? matched[0].name : "";
+      choose();
+    }
+    src?.addEventListener("input", suggest);
+    no?.addEventListener("input", suggest);
+    suggest();
+  }
+  function assignmentText(d) {
+    return esc(d.purchaseCategory || "未分类") + " · " + esc(ui.state.purchasers[d.buyer] || d.buyerName || "待分配");
+  }
+  function planOwner(p) {
+    return '<div class="between"><span>采购分工　' + assignmentText(p) + "</span>" + link("调整分工", "assignPlan(" + attr(p.no) + ")") + "</div>";
+  }
+  function assignPlan(no) {
+    const p = ui.state.plans.find((plan2) => plan2.no === no);
+    const rows = ui.state.rows.filter((row) => row.no === no && ["进行中", "待确认"].includes(row.phase));
+    const data = { ...p };
+    modal(
+      "调整采购分工 · " + esc(p.no),
+      '<div class="grid">' + assignmentFields(p) + "</div><p>新生成的台账将沿用这份计划的分工。待审核、已归档和已取消的记录保持原样。</p>" + (rows.length ? `<label class="notice"><input type="checkbox" name="related"> 同时更新关联的 ${rows.length} 条进行中或待确认台账（覆盖现有分工）</label>` : ""),
+      "保存分工",
+      async (form) => {
+        const payload = { no, rev: p.rev, purchaseCategory: form.purchaseCategory, buyer: form.buyer };
+        if (form.related) payload.related = Object.fromEntries(rows.map((r) => [r.ledger, r.rev]));
+        const n = await send("assign_plan", payload);
+        $("dlg").close();
+        render();
+        toast("已保存计划分工" + (n ? "，同步更新 " + n + " 条台账" : ""));
+      }
+    );
+    bindAssignment($("dlg"), data);
+  }
+
   // frontend/main.js
   Object.assign(window, {
     render,
+    assignPlan,
     go,
     logout,
     collapse,

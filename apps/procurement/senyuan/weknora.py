@@ -42,7 +42,20 @@ def late():
     frappe.flags.sy_weknora = True
 
 
+def _review_assignments(entries):
+    """Only the local approval panel receives names. Keep them out of MCP responses."""
+    from .services.assignment import directory
+
+    buyers = directory()
+    return [
+        f'{no} 计划分工 · {category or "未分类"} · 负责人 {buyers.get(uid, "账号已停用") if uid else "待分配"}'
+        for no, category, uid in entries
+    ]
+
+
 def _imports(data):
+    from .services.assignment import resolve
+
     files, summary, exceptions, full = [], [], [], []
     for item in data["files"]:
         x = inspect_plan(dict(item, batch=True))
@@ -56,8 +69,11 @@ def _imports(data):
             return dict(blocked=True, file=item["filename"], sheets=x["sheets"], sheet=x["sheet"],
                         issue="请指定出处" if not origin else "编号或日期不完整或与文件名冲突，请复核原件")
         a.require(0 < len(origin) <= 80 and not any(ch in origin for ch in "<>\n\r"), "请核对出处")
-        files.append(dict(key=x["key"], no=x["no"], date=x["date"], src=origin))
-        summary.append(f'{x["no"]} {x["date"]} {origin} 工作表《{x["sheet"]}》 {len(x["lines"])}行')
+        assignment = resolve({}, origin, x["no"])
+        group = assignment["purchase_category"]
+        files.append(dict(key=x["key"], no=x["no"], date=x["date"], src=origin,
+                          purchaseCategory=group, buyer=assignment["purchaser"]))
+        summary.append(f'{x["no"]} {x["date"]} {origin} · {group or "未分类"} 工作表《{x["sheet"]}》 {len(x["lines"])}行')
         for line in x["lines"]:
             full.append([x["no"],line["n"],line["name"],line["spec"],line["code"],line["qty"],line["due"],line["note"],"、".join(line["flags"])])
             if line["flags"] or data.get("show_all"):
@@ -65,10 +81,11 @@ def _imports(data):
     result = prepare(dict(kind="batch_import", files=files))
     if result["count"] != len(files):
         return dict(blocked=True, issues=[(r['no'],r['reason']) for r in result['rows'] if r['reason']])
+    assignments = _review_assignments((f["no"], f["purchaseCategory"], f["buyer"]) for f in files)
     summary.append(f'异常或展开明细{len(exceptions)}行，疑似重复{len(result["warnings"])}项')
     return dict(_review("import",result,f"导入采购计划 {len(files)} 份，共 {len(full)} 行",
                         ["计划","序号","品名","规格","编码","数量","供货","备注","提示"],full,
-                        summary+result["warnings"]),plans=summary,lines=exceptions[:50],line_count=len(full))
+                        summary+assignments+result["warnings"]),plans=summary,lines=exceptions[:50],line_count=len(full))
 
 
 def _ledger(data):
@@ -138,13 +155,17 @@ def _ledger(data):
     if issues:
         return dict(blocked=True, need_choices=issues[:30], count=len(issues), new_suppliers=sorted(new))
     result = prepare(dict(kind="generate",batches=batches))
+    # prepare has checked the plan revisions and locked them for this transaction.
+    records = frappe.get_list(a.PLAN, filters={"name": ["in", [b["no"] for b in batches]]},
+                              fields=["name", "purchase_category", "purchaser"], limit_page_length=0)
+    assignments = _review_assignments((p.name, p.purchase_category, p.purchaser) for p in records)
     summary = result["summary"]
     caption = f"生成或关联台账 共 {len(summary)} 项"
     if new:
         notes.insert(0, "新增供应商 "+ "、".join(sorted(new)))
     full=[row[:3]+labels[(row[0],str(row[1]))]+row[3:] for row in summary]
     return dict(_review("ledger",result,caption,["计划","序号","品名","规格","编码","操作","供应商或原因","数量"],
-                        full,notes+result["warnings"]),details=summary[:50],total=len(summary),alerts=notes[:25])
+                        full,assignments+notes+result["warnings"]),details=summary[:50],total=len(summary),alerts=notes[:25])
 
 
 @frappe.whitelist(methods=["POST"])

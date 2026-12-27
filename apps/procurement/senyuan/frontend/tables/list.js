@@ -12,7 +12,7 @@ import {
   status,
 } from '../components/controls.js';
 import { ui } from '../state.js';
-import { count, risk } from '../workspace/navigation.js';
+import { count, risk, render } from '../workspace/navigation.js';
 import { pstate, planMatches, asLines, filtered, stampCell, dateSummary } from '../filters/search.js';
 import { extensions, extKey } from '../forms/extra-fields.js';
 import { phaseChip, reviewTools } from '../ledger/review.js';
@@ -21,9 +21,13 @@ const columns = [
     'ledger',
     'phase',
     'name',
+    'spec',
+    'code',
     'vendor',
     'no',
     'generatedDay',
+    'purchaseCategory',
+    'buyerName',
     'amount',
     'eta',
     'order',
@@ -34,8 +38,6 @@ const columns = [
     'price',
     'date',
     'n',
-    'spec',
-    'code',
     'qty',
     'due',
     'src',
@@ -85,6 +87,7 @@ const cell = (x) => `<td title="${esc(x)}">${esc(x || '—')}</td>`,
   check = (r) =>
     `<td><input type="checkbox" aria-label="选择明细" ${r.phase === '已归档' ? 'disabled' : ''} ${ui.selected.has(r.id) ? 'checked' : ''} onchange="tick('${r.id}',this.checked)"></td>`;
 function drawList() {
+  if (ui.page === 0) return render();
   const pl = ui.page === 1,
     lines = pl && ui.byLine,
     groups = pl ? planMatches() : [];
@@ -105,13 +108,13 @@ function drawList() {
         '产品编码',
         '计划日期',
         '导入日期',
-        '出处',
+        '出处', '采购类别', '采购负责人',
         '计划备注',
         '生成进度',
         '操作',
       ]
     : pl
-      ? ['计划编号', '计划日期', '导入日期', '出处', '物料明细', '台账生成进度', '原始文件', '操作']
+      ? ['计划编号', '计划日期', '导入日期', '出处', '采购类别', '采购负责人', '物料明细', '台账生成进度', '原始文件', '操作']
       : [
           '<input id="all" aria-label="勾选本页" type="checkbox" onchange="tickAll(this.checked)">',
           ...columns.map((k) => labels[k]),
@@ -129,7 +132,7 @@ function drawList() {
         '</td>' +
         [r.n, r.name, r.spec, r.qty, r.due, r.code, r.date].map(cell).join('') +
         stampCell(r, true) +
-        cell(r.src) +
+        cell(r.src) + cell(r.purchaseCategory || '未分类') + cell(r.buyerName || '待分配') +
         cell(r.note) +
         '<td>' +
         tag(r.progress, r.progress === '已生成' ? 'g' : 'y') +
@@ -143,7 +146,7 @@ function drawList() {
         t = r.lines.length,
         no = attr(r.no),
         c = pstate(r);
-      return `<tr><td>${btn(esc(r.no), 'detail(' + no + ')', '', 'link planlink')}${r.warning ? '<br>' + tag(r.pending?.length ? '暂存 ' + r.pending.length + ' 行' : '编号待核对', 'y') : ''}</td>${cell(r.date)}${stampCell(r, true)}${cell(r.src)}<td>${t} 条${groups.find((g) => g.p === r).matches.length < t ? '<small>匹配 ' + groups.find((g) => g.p === r).matches.length + ' 条</small>' : ''}</td><td><div class="flex">${tag(c, c === '已生成' ? 'g' : n ? 'b' : 'y')}<small>${n} / ${t}</small></div><div class="progress"><div style="width:${(100 * n) / t}%"></div></div></td><td>${r.file ? btn('查看原件 · ' + r.sheetNames.length + ' 张', 'preview(' + no + ')', 'FileSpreadsheet', 'link') : '手动创建'}</td><td>${link('查看明细', 'detail(' + no + ')')}　${n === t ? link('查看台账', 'go(2,{no:' + no + '})') : link('生成台账', 'generate(' + no + ')')}</td></tr>`;
+      return `<tr><td>${btn(esc(r.no), 'detail(' + no + ')', '', 'link planlink')}${r.warning ? '<br>' + tag(r.pending?.length ? '暂存 ' + r.pending.length + ' 行' : '编号待核对', 'y') : ''}</td>${cell(r.date)}${stampCell(r, true)}${cell(r.src)}${cell(r.purchaseCategory || '未分类')}${cell(r.buyerName || '待分配')}<td>${t} 条${groups.find((g) => g.p === r).matches.length < t ? '<small>匹配 ' + groups.find((g) => g.p === r).matches.length + ' 条</small>' : ''}</td><td><div class="flex">${tag(c, c === '已生成' ? 'g' : n ? 'b' : 'y')}<small>${n} / ${t}</small></div><div class="progress"><div style="width:${(100 * n) / t}%"></div></div></td><td>${r.file ? btn('查看原件 · ' + r.sheetNames.length + ' 张', 'preview(' + no + ')', 'FileSpreadsheet', 'link') : '手动创建'}</td><td>${link('查看明细', 'detail(' + no + ')')}　${n === t ? link('查看台账', 'go(2,{no:' + no + '})') : link('生成台账', 'generate(' + no + ')')}</td></tr>`;
     }
     let ac = "edit('" + r.id + "')";
     return (
@@ -155,6 +158,8 @@ function drawList() {
         .map((k) => {
           let v = r[k],
             quick = "quick('" + r.id + "','" + k + "')";
+          if (k === 'purchaseCategory') return cell(v || '未分类');
+          if (k === 'buyerName') return cell(v || '待分配');
           if (k === 'generatedDay') return stampCell(r, false);
           if (k === 'ledger') return '<td>' + btn(v, ac, '', 'link serial') + '</td>';
           if (k === 'phase')
@@ -173,7 +178,7 @@ function drawList() {
               '</td>'
             );
           if (k === 'name')
-            return `<td title="${esc(r.spec)}">${link(esc(v), ac)}<small>${esc(r.spec || r.code || '未填规格')}</small></td>`;
+            return `<td>${link(esc(v), ac)}</td>`;
           if (k === 'vendor' && !v && r.sheet === '杂项') v = '杂项';
           if (k === 'amount' && !v && r.raw && r.raw[4]) v = '原表 ' + r.raw[4];
           if (k === 'price' && !v && r.raw && !/^\d+(\.\d+)?$/.test(r.raw[8]) && r.raw[8])

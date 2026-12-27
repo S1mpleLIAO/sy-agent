@@ -85,6 +85,7 @@ const stages = {
     memo: '补充说明',
     file: '合同附件',
     category: '物料类别',
+    purchaseCategory: '采购类别', buyerName: '采购负责人',
     ordered: '下单日期',
     received: '到货登记日期',
     batch: '下单批次',
@@ -129,7 +130,7 @@ function grid(head, rows, cl = '') {
   return `<div class="sc ${cl}"><table><thead><tr>${head.map((x) => '<th>' + x + '</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>${rows.length ? '' : '<div class="empty">暂无符合条件的记录</div>'}</div>`;
 }
 function riskLabel(r) {
-  let d = diff(r.eta);
+  let d = r.dueDays;
   return risk(r)
     ? tag(d < 0 ? '逾期 ' + -d + ' 天' : d === 0 ? '今日到期' : d + ' 天后到期', d < 0 ? 'r' : 'y')
     : '';

@@ -1,3 +1,4 @@
+import { assignmentText } from '../forms/assignment.js';
 import { $, esc, toast, modal, error, grid } from '../components/controls.js';
 import { ui } from '../state.js';
 import { linked } from '../workspace/navigation.js';
@@ -27,13 +28,13 @@ async function pickPlans(opts = {}) {
         '><summary><label><input type="checkbox" class="sa-all"> ' +
         esc(p.no) +
         '　' +
-        esc(p.date) +
+        esc(p.date) + '　' + assignmentText(p) +
         '　' +
         ls.length +
         ' 条待处理</label></summary>' +
         warning(p) +
         grid(
-          ['选择', '序号', '品名', '规格 / 图号', '需求', '剩余', '进度'],
+          ['选择', '序号', '品名', '规格 / 材质', '需求', '剩余', '进度'],
           ls.map(
             (l) =>
               '<tr><td><input type="checkbox" name="sa-line" value="' +
@@ -41,7 +42,7 @@ async function pickPlans(opts = {}) {
               '" ' +
               ((opts.nos || ids) && (!opts.numbers || opts.numbers.includes(String(l.n))) ? 'checked' : '') +
               '></td>' +
-              [l.n, l.name, l.spec || l.drawing || l.code, l.qty, l.remaining + l.unit, l.progress]
+              [l.n, l.name, l.spec ?? '', l.qty, l.remaining + l.unit, l.progress]
                 .map(cell)
                 .join('') +
               '</tr>',
@@ -185,6 +186,9 @@ function choices(batches) {
           '</div>' +
           extForm({}, false, true) +
           '<div class="sa-parts">' +
+          '<div class="sa-parts-head">' +
+          '<button type="button" class="sa-reset">重置</button>' +
+          '</div>' +
           vendor(v, l.remaining) +
           '</div><div class="actions"><button type="button" class="sa-split">拆分采购</button><span class="sa-balance"></span></div><div class="sa-diff" hidden><input type="text" placeholder="数量差异原因" class="sa-reason" maxlength="100"> <label><input type="checkbox" class="sa-close"> 余量无需采购</label> <label><input type="checkbox" class="sa-over"> 确认超量采购</label></div></div></section>'
         );
@@ -354,6 +358,11 @@ function choices(batches) {
         updateCount();
       };
       calc();
+      updateCount();
+    };
+    one('reset').onclick = () => {
+      c.querySelectorAll('.sa-v').forEach((input) => (input.value = ''));
+      delete c.dataset.adopted;
       updateCount();
     };
     calc();

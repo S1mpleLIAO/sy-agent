@@ -87,6 +87,9 @@ def make_plan(data, filename="", raw=None):
             items=rows,
         )
     )
+    from .assignment import resolve
+
+    doc.update(resolve(data, doc.origin_label, no))
     doc.insert(ignore_permissions=True)
     if raw:
         attach(doc, "original_file", filename, raw)

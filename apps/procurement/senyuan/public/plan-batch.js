@@ -1,6 +1,6 @@
 // Shared by the Frappe workbench and the KnowWork procurement card.
 // A browser confirmation is the only way to submit a ticket. This component only previews.
-window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, ready) {
+window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, ready, division) {
   const mb = Number(document.querySelector('meta[name=sy-upload]')?.content);
   if (!Number.isInteger(mb) || mb < 1 || mb > 10) throw Error('上传配置有误');
   const pane = root.shadowRoot || root.attachShadow({ mode: 'open' });
@@ -166,7 +166,7 @@ window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, r
       (r.issue ? '<div class="failed">' + esc(r.issue) + '</div>' : '') +
       '<div class="inputs">' +
       sheet +
-      controls +
+      controls + (ok && division ? division.assignmentFields(m) : '') +
       '</div>' +
       (ok
         ? '<small>表头　' +
@@ -235,6 +235,7 @@ window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, r
           else e.target.value = r.sheet;
         };
       if (!canUse(r)) return;
+      division?.bindAssignment(a, r.meta, true);
       const details = a.querySelector('details');
       details.ontoggle = () => {
         if (details.open && !details.lastElementChild.children.length)
@@ -293,6 +294,7 @@ window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, r
         no: r.meta.no.trim(),
         date: r.meta.date,
         src: r.meta.src.trim(),
+        ...(division ? {purchaseCategory:r.meta.purchaseCategory,buyer:r.meta.buyer} : {}),
         confirmed: r.confirmed,
       }));
       const result = await preview({ kind: 'batch_import', files: data });
@@ -311,7 +313,7 @@ window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, r
         (result.warnings || []).map((w) => '<p class="warn">' + esc(w) + '</p>').join('') +
         result.rows
           .map(
-            (r) =>
+            (r, idx) =>
               '<article><b class="' +
               (r.reason ? 'warn' : 'ok') +
               '">' +
@@ -321,6 +323,7 @@ window.mountPlanBatch = function mountPlanBatch(root, files, inspect, preview, r
               '</strong>　' +
               esc(r.filename) +
               '<br><small>' +
+              (division ? division.assignmentText(data[idx]) + '　' : '') +
               [r.date, r.src, r.sheet, r.count + ' 条明细', r.pending + ' 条暂存'].map(esc).join('　') +
               '</small>' +
               (r.changes?.length

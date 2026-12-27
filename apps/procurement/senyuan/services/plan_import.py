@@ -309,7 +309,7 @@ def batch_import(files, commit=False):
     groups = {}
     rows = []
     pending = []
-    allowed = {"key", "no", "src", "date", "confirmed"}
+    allowed = {"key", "no", "src", "date", "confirmed", "purchaseCategory", "buyer"}
     if commit:
         allowed.add("reviewed")  # Only the one-use server ticket carries the reviewed matches.
     for d in files:
@@ -326,6 +326,7 @@ def batch_import(files, commit=False):
                 no=row["no"],
                 date=row["date"],
                 src=row["src"],
+                **{k: d[k] for k in ("purchaseCategory", "buyer") if k in d},
                 confirmed=d.get("confirmed") is True,
             )
         )
@@ -362,7 +363,7 @@ def run_import(d):
 
 def save_plan(d):
     x = take("file", d["key"], True)
-    no = make_plan(dict(no=d["no"], date=d["date"], src=d["src"], lines=x["lines"]))
+    no = make_plan(dict(d, lines=x["lines"]))
     doc = frappe.get_doc(a.PLAN, no)
     doc.sheet_list = json.dumps(x["sheets"], ensure_ascii=False)
     doc.filename_no = x["fileno"]
