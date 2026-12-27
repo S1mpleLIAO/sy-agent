@@ -143,6 +143,30 @@ flowchart TB
 | [tests](extensions/weknora/im/tests/) | 模拟 Stream、文件和文本路由、确认及失败处理，测试容器的考勤目录使用独立内存盘 |
 | [投标助手](agents/tender/) | 维护项目名称、编号、导出命名和提示词。通用导出逻辑沿用 Skill，传输逻辑放在 IM 扩展 |
 
+#### 新增或修改渠道扩展
+
+**只改机器人配置**时，在 WeKnora 的「发布渠道 → IM 渠道」里保存。服务会重新加载对应渠道，无需重建镜像。首次接入还要在后台绑定智能体并启用机器人。
+
+**改 Go 代码**时，在 [IM 扩展目录](extensions/weknora/im/) 下使用官方渠道包的目录名。以飞书为例，在项目根目录操作。
+
+1. 创建 `extensions/weknora/im/feishu/`，加入 `sy_receipt.go` 等文件，包名使用 `package feishu`。钉钉仍在 `dingtalk/`，企业微信用 `wecom/`。文件名要与官方文件错开。
+2. 通过适配器已有调用路径接入新逻辑。构建时会自动包含同包的 Go 文件，单独定义的函数仍需要调用方。若确实需要改上游调用点，把最小补丁放入 `patches/`，并更新清单中的补丁列表。
+3. 发布前先完成等待确认的考勤批次，再执行以下命令。新增、修改或删除普通渠道扩展文件都无需修改构建脚本或登记渠道清单。
+
+```sh
+./manage up
+./manage status
+```
+
+构建时，日志中的 `IM channel extensions: dingtalk, feishu` 表示本次编入了这两个渠道的扩展。该列表不代表机器人在线状态。扩展内容变化会改变后端镜像版本，已有对应镜像时可直接复用。
+
+保存源码后需执行 `./manage up`，单独重启旧容器仍会运行旧代码。只改 IM 扩展且其他服务配置一致时，通常只替换 WeKnora 的 `app` 容器，所有 IM 连接会短暂重连。该命令也会检查整套服务，其他容器的实际配置与 Compose 定义不一致时也可能被重建。
+
+**自动发现范围**由锁定版本的 `internal/im/<包名>/factory.go` 确定。当前支持 `dingtalk`、`feishu`（含 Lark）、`wecom`、`wechat`、`qqbot`、`slack`、`telegram`、`mattermost` 和 `yunzhijia`。全新平台还需实现和注册适配器，并接入后台渠道配置。
+
+- `common/`、`attendance/`、`tests/` 和 `patches/` 保留原用途。空目录和仅含说明文件的目录不会作为渠道编入。
+- 含 Go 代码的未知渠道目录、符号链接或与上游文件重名会阻止构建。清单中的 `required_channels` 仅用于防止误删必需扩展，目前只要求保留钉钉。
+
 **构建方式**　这里使用 Go 编译时扩展。修改项目扩展即可，避免在 `frameworks/weknora/` 中留改动、备份或临时文件。[版本锁](frameworks/versions.json) 固定上游提交及压缩包摘要。[扩展清单](extensions/weknora/im/upstream.json) 记录已适配的版本、原始 IM 目录摘要和补丁清单。
 
 1. [构建脚本](docker/weknora/compile.sh) 创建临时目录。[组装程序](scripts/im_overlay.py) 校验版本和目录摘要，复制上游 `internal/im/`，在副本中执行 `git apply --no-index` 并放入扩展文件。需要主机安装 Git。
@@ -159,7 +183,7 @@ flowchart TB
 ./manage status
 ```
 
-**可选的离线测试**　`./manage test-im` 在断网容器中运行 IM 和钉钉两个 Go 包的测试，使用模拟消息和附件。它不会连接机器人、读取业务卷或调用模型。已有站点执行 `./manage up` 会按版本构建并应用变化。首次构建或需要强制重编时见下方管理命令。
+**可选的离线测试**　`./manage test-im` 在断网容器中运行 IM 主包及全部渠道子包的测试，使用模拟消息和附件。它不会连接机器人、读取业务卷或调用模型。已有站点执行 `./manage up` 会按版本构建并应用变化。首次构建或需要强制重编时见下方管理命令。
 
 **实机检查**　确认 WeKnora 后台对应渠道已启用、关联的智能体正确。查看应用本次启动后的日志，`[sy-im] dingtalk stream ready` 表示一次 WebSocket 握手成功。用不同的 `channel_ref` 去重，重连也会产生记录。随后检查服务健康和重连错误，并按表格从钉钉客户端检查实际投递。
 
@@ -285,7 +309,7 @@ cp .env.example .env
 | `./manage up`、`./manage status --detail` | 启动两组服务、查看健康状态和开发模式 |
 | `./manage logs weknora`、`./manage logs frappe` | 分组查看日志。分享前去掉密钥、会话信息和业务内容 |
 | `./manage restart weknora`、`./manage stop` | 重启助手，或停止整套服务并保留卷。重启也可指定 `frappe`、`all` |
-| `./manage test-im` | 在断网容器内测试钉钉和 IM 扩展 |
+| `./manage test-im` | 在断网容器内测试 IM 及全部渠道子包 |
 | `./manage sources` | 补全并检查锁定的上游源码 |
 | `./manage build-frappe`、`./manage build-weknora` | 仅构建对应镜像，不切换正在运行的容器 |
 | `./manage dev-on`、`./manage dev-off` | 开启或关闭开发模式 |

@@ -33,7 +33,7 @@ if [[ ${1:-} == --test-im ]]; then
   docker run --rm --network none "${mounts[@]}" \
     --tmpfs /attendance:rw,nosuid,nodev,noexec,size=8m,mode=1777 \
     -e SY_IM_TEST_ATTENDANCE_TMPFS=1 -e GOPROXY=off "$goimage" \
-    go test -v -count=1 -tags anydoc ./internal/im ./internal/im/dingtalk
+    go test -v -count=1 -tags anydoc ./internal/im/...
   exit 0
 fi
 docker run --rm --network host "${mounts[@]}" -e https_proxy -e http_proxy \

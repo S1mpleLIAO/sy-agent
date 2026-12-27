@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 IM = ROOT / "extensions/weknora/im"
+ROOT_GROUPS = ("common", "attendance", "tests")
 
 
 def source_digest(directory):
@@ -33,7 +34,27 @@ def app_digest(root=ROOT):
     return h.hexdigest()[:12]
 
 
+def discover_channels(source, extension, required):
+    """Match project directories to the adapter packages in the pinned source."""
+    available = {factory.parent.name for factory in source.glob("*/factory.go") if factory.is_file()}
+    channels = []
+    for folder in sorted(extension.iterdir()):
+        if not folder.is_dir() or folder.name in (*ROOT_GROUPS, "patches"):
+            continue
+        if not any(folder.rglob("*.go")):
+            continue
+        if folder.name not in available:
+            raise ValueError(f"Unknown IM channel {folder.name!r}. Expected one of: {', '.join(sorted(available))}")
+        channels.append(folder.name)
+    missing = set(required) - set(channels)
+    if missing:
+        raise ValueError(f"Missing required IM extensions: {', '.join(sorted(missing))}")
+    return channels
+
+
 def assemble(source, target, revision, extension=IM):
+    if extension.is_symlink() or any(path.is_symlink() for path in extension.rglob("*")):
+        raise ValueError("Unexpected link in IM extensions")
     pin = json.loads((extension / "upstream.json").read_text())
     if not source.is_dir() or source.is_symlink() or revision != pin["revision"]:
         raise ValueError("Review IM extension against the locked WeKnora revision")
@@ -41,6 +62,7 @@ def assemble(source, target, revision, extension=IM):
         raise ValueError("IM source differs from the reviewed official tree")
     if target.exists() or target.is_symlink() or target.resolve().is_relative_to(source.resolve()):
         raise ValueError("IM overlay requires a fresh, separate build directory")
+    channels = discover_channels(source, extension, pin["required_channels"])
     shutil.copytree(source, target)
     # Do not discover a parent Git repository or write its index.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -50,18 +72,21 @@ def assemble(source, target, revision, extension=IM):
         raise ValueError("Review changed IM patch list against upstream.json")
     subprocess.run(["git", "apply", "--no-index", "--whitespace=nowarn", *[str(p.resolve()) for p in patches]],
                    check=True, cwd=target, env=env)
-    for group, subdir in [("common", "."), ("attendance", "."), ("dingtalk", "dingtalk"), ("tests", ".")]:
+    for group in (*ROOT_GROUPS, *channels):
+        subdir = "." if group in ROOT_GROUPS else group
         files = sorted((extension / group).rglob("*.go"))
         if not files:
             raise ValueError(f"Missing IM extension: {group}")
         for f in files:
             dest = target / subdir / f.relative_to(extension / group)
             if f.is_symlink() or dest.exists() or not dest.parent.is_dir() or not dest.resolve().is_relative_to(target.resolve()):
-                raise ValueError(f"Check upstream file collision: {dest.name}")
+                raise ValueError(f"Check upstream file collision: {dest.relative_to(target)}")
             shutil.copyfile(f, dest)
+    return channels
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 4:
         sys.exit("usage: im_overlay.py <upstream internal/im> <new temporary directory> <revision>")
-    assemble(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    channels = assemble(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    print("IM channel extensions:", ", ".join(channels), flush=True)

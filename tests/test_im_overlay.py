@@ -17,7 +17,10 @@ class OverlayTests(unittest.TestCase):
         self.addCleanup(box.cleanup)
         self.tmp = Path(box.name)
         self.src, self.ext = self.tmp / "original", self.tmp / "extension"
-        (self.src / "dingtalk").mkdir(parents=True)
+        for channel in ("dingtalk", "feishu", "wecom"):
+            directory = self.src / channel
+            directory.mkdir(parents=True)
+            (directory / "factory.go").write_text(f"package {channel}\n")
         (self.src / "adapter.go").write_text("package im\n")
         for group in ("common", "attendance", "dingtalk", "tests", "patches"):
             (self.ext / group).mkdir(parents=True)
@@ -27,6 +30,7 @@ class OverlayTests(unittest.TestCase):
         self.patch.write_text("--- a/adapter.go\n+++ b/adapter.go\n@@ -1 +1,2 @@\n package im\n+// connected\n")
         self.pin = source_digest(self.src)
         (self.ext / "upstream.json").write_text(json.dumps({
+            "required_channels": ["dingtalk"],
             "revision": "testrev", "im_sha256": self.pin, "patches": [self.patch.name]
         }))
 
@@ -39,6 +43,47 @@ class OverlayTests(unittest.TestCase):
             self.assertTrue((out / "attendance.go").is_file())
             self.assertEqual(source_digest(self.src), self.pin)
         self.assertEqual(source_digest(self.tmp / "first"), source_digest(self.tmp / "second"))
+
+    def test_discovers_channel_packages_without_editing_manifest(self):
+        for channel in ("wecom", "feishu"):
+            directory = self.ext / channel
+            directory.mkdir()
+            (directory / "sy_files.go").write_text(f"package {channel}\n")
+        out = self.tmp / "candidate"
+        assemble(self.src, out, "testrev", self.ext)
+        for channel in ("feishu", "wecom"):
+            added = out / channel / "sy_files.go"
+            self.assertTrue(added.is_file(), channel)
+            self.assertEqual(added.read_text(), f"package {channel}\n")
+        self.assertTrue((out / "dingtalk/dingtalk.go").is_file())
+        self.assertFalse((out / "sy_files.go").exists())
+        self.assertEqual(source_digest(self.src), self.pin)
+
+    def test_reject_misspelled_channel(self):
+        (self.ext / "feihsu").mkdir()
+        (self.ext / "feihsu/sy_files.go").write_text("package feishu\n")
+        with self.assertRaisesRegex(ValueError, "feihsu"):
+            assemble(self.src, self.tmp / "bad", "testrev", self.ext)
+
+    def test_reject_overwriting_discovered_channel_source(self):
+        (self.ext / "wecom").mkdir()
+        (self.ext / "wecom/factory.go").write_text("package wecom\n")
+        with self.assertRaisesRegex(ValueError, "factory.go"):
+            assemble(self.src, self.tmp / "collision", "testrev", self.ext)
+        self.assertEqual(source_digest(self.src), self.pin)
+
+    def test_reject_linked_channel(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "sy_files.go").write_text("package wecom\n")
+        (self.ext / "wecom").symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            assemble(self.src, self.tmp / "linked", "testrev", self.ext)
+
+    def test_required_dingtalk_cannot_silently_disappear(self):
+        shutil.rmtree(self.ext / "dingtalk")
+        with self.assertRaisesRegex(ValueError, "dingtalk"):
+            assemble(self.src, self.tmp / "missing", "testrev", self.ext)
 
     def test_reject_upstream_changes_and_missing_patch(self):
         out = self.tmp / "candidate"
@@ -70,6 +115,16 @@ class OverlayTests(unittest.TestCase):
             shutil.copytree(ROOT / directory, self.tmp / directory)
         (self.tmp / "scripts").mkdir()
         shutil.copyfile(ROOT / "scripts/im_overlay.py", self.tmp / "scripts/im_overlay.py")
+        self.assertEqual(app_digest(), app_digest(self.tmp))
+        channel = self.tmp / "extensions/weknora/im/feishu"
+        channel.mkdir()
+        file = channel / "sy_receipt.go"
+        file.write_text("package feishu\n")
+        added = app_digest(self.tmp)
+        self.assertNotEqual(app_digest(), added)
+        file.write_text("package feishu\n// updated\n")
+        self.assertNotEqual(added, app_digest(self.tmp))
+        shutil.rmtree(channel)
         self.assertEqual(app_digest(), app_digest(self.tmp))
         with (self.tmp / "extensions/weknora/im/dingtalk/sy_files.go").open("a") as f:
             f.write("// new version\n")
